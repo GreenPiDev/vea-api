@@ -11,6 +11,7 @@ import {
   Matches,
   Max,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -68,6 +69,9 @@ export class SpawnDto {
   yaw: number;
 }
 
+// Mirrors vea-frontend's CeilingLightPoint.type (galleryLayout.ts) — keep in sync by hand.
+export const CEILING_LIGHT_TYPES = ['spot', 'panel'] as const;
+
 /** A single curator-placed ceiling fixture position, room-local meters (same coordinate space as GridCellDto/SpawnDto). Y is never stored — vea-frontend's galleryLayout.ts always hangs it at wallHeight - 0.1, same as the auto-grid it replaces. */
 export class CeilingLightDto {
   @IsNumber()
@@ -79,6 +83,25 @@ export class CeilingLightDto {
   @Min(-100)
   @Max(100)
   z: number;
+
+  /** Omitted = "spot" (the round disc). */
+  @IsOptional()
+  @IsIn(CEILING_LIGHT_TYPES)
+  type?: (typeof CEILING_LIGHT_TYPES)[number];
+
+  /** Panel only (required there): size along X (m). */
+  @ValidateIf((o: CeilingLightDto) => o.type === 'panel' || o.width != null)
+  @IsNumber()
+  @Min(0.3)
+  @Max(10)
+  width?: number;
+
+  /** Panel only (required there): size along Z (m). */
+  @ValidateIf((o: CeilingLightDto) => o.type === 'panel' || o.depth != null)
+  @IsNumber()
+  @Min(0.3)
+  @Max(10)
+  depth?: number;
 }
 
 // Shared by exhibition-templates/dto/room-shape.dto.ts's RectangleRoomShapeDto/
