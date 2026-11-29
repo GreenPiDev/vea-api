@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsDefined,
   IsIn,
   IsNumber,
@@ -70,6 +71,11 @@ export class RectangleRoomShapeDto {
   @Max(60)
   depth: number;
 
+  // false = no ceiling fixtures at all (neither placed ones nor the frontend's auto grid). Omitted = true.
+  @IsOptional()
+  @IsBoolean()
+  ceilingLightsEnabled?: boolean;
+
   // Curator-placed ceiling fixtures — see CeilingLightDto. Omitted/empty falls back
   // to vea-frontend's galleryLayout.ts auto-generated grid, unchanged.
   @IsOptional()
@@ -131,6 +137,11 @@ export class CustomRoomShapeDto {
   @ValidateNested()
   @Type(() => SpawnDto)
   spawn: SpawnDto;
+
+  // See RectangleRoomShapeDto.ceilingLightsEnabled.
+  @IsOptional()
+  @IsBoolean()
+  ceilingLightsEnabled?: boolean;
 
   // Curator-placed ceiling fixtures — see CeilingLightDto. Omitted/empty falls back
   // to vea-frontend's galleryLayout.ts auto-generated grid, unchanged.
