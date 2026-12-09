@@ -128,6 +128,7 @@ model User {
   verificationCodes      VerificationCode[]
   curatedExhibitions     Exhibition[]
   notifications          Notification[]
+  favoriteArtworks       FavoriteArtwork[]
   removalRequestsMade    ArtworkRemovalRequest[] @relation("RemovalRequestedBy")
   removalRequestsDecided ArtworkRemovalRequest[] @relation("RemovalDecidedBy")
 
@@ -230,9 +231,24 @@ model Artwork {
   // an optional-to-one relation without a unique constraint on the FK.
   coverOfExhibitions Exhibition[]            @relation("ExhibitionCoverArtwork")
   removalRequests ArtworkRemovalRequest[]
+  favorites          FavoriteArtwork[]
 
   @@index([artistProfileId])
   @@index([status])
+}
+
+/// A user's bookmark of an artwork ("favorites"). Deliberately a plain join row with no status of its own: whether the artwork is still viewable is derived from Artwork.status/exhibitionLinks at read time (FavoritesService.findMine), so archiving or un-publishing an artwork never has to touch this table and re-publishing brings the favorite back for free.
+model FavoriteArtwork {
+  id        String   @id @default(cuid())
+  userId    String
+  artworkId String
+  createdAt DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id])
+  artwork Artwork @relation(fields: [artworkId], references: [id])
+
+  @@unique([userId, artworkId])
+  @@index([artworkId])
 }
 
 model Exhibition {

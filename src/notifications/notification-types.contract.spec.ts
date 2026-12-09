@@ -18,6 +18,7 @@ describe('cross-repo contract', () => {
       OfferDecision: 'OFFER_DECISION',
       ArtworkRemovalRequested: 'ARTWORK_REMOVAL_REQUESTED',
       ArtworkRemovalDecided: 'ARTWORK_REMOVAL_DECIDED',
+      ArtworkFavorited: 'ARTWORK_FAVORITED',
     });
   });
 

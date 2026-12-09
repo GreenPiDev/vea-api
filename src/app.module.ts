@@ -20,6 +20,7 @@ import { RealtimeModule } from './realtime/realtime.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ArtworkRemovalRequestsModule } from './artwork-removal-requests/artwork-removal-requests.module';
 import { FilesModule } from './files/files.module';
+import { FavoritesModule } from './favorites/favorites.module';
 
 @Module({
   imports: [
@@ -50,6 +51,7 @@ import { FilesModule } from './files/files.module';
     NotificationsModule,
     ArtworkRemovalRequestsModule,
     FilesModule,
+    FavoritesModule,
   ],
   controllers: [AppController],
   providers: [

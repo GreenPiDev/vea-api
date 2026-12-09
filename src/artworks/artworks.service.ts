@@ -98,6 +98,7 @@ export class ArtworksService {
       // silently omitting it or letting the curator hit a 409.
       include: {
         artistProfile: true,
+        _count: { select: { favorites: true } },
         // A link to a soft-deleted exhibition (Exhibition.deletedAt) is not
         // a real placement anymore — the row survives for that exhibition's
         // historical stats only, see ExhibitionsService.remove().
@@ -115,6 +116,8 @@ export class ArtworksService {
       where: { artistProfileId: profile.id },
       orderBy: { createdAt: 'desc' },
       include: {
+        // Shown in the artist's ArtworkList as "N favorites".
+        _count: { select: { favorites: true } },
         // Lets the artist see which exhibition(s) an artwork is currently
         // placed in — excludes links to a soft-deleted exhibition, same
         // reasoning as findByOrganization above.

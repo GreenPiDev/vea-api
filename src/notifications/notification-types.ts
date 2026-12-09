@@ -12,6 +12,7 @@ export const NOTIFICATION_TYPES = {
   OfferDecision: 'OFFER_DECISION',
   ArtworkRemovalRequested: 'ARTWORK_REMOVAL_REQUESTED',
   ArtworkRemovalDecided: 'ARTWORK_REMOVAL_DECIDED',
+  ArtworkFavorited: 'ARTWORK_FAVORITED',
 } as const;
 
 export type NotificationType =
