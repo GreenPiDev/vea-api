@@ -199,7 +199,10 @@ describe('CustomSceneConfigDto windows + outdoor', () => {
     ['a negative sill', { sillHeight: -0.1 }],
     ['a too-small width', { width: 0.1 }],
     ['a too-deep balcony', { styleId: 'balcony', balconyDepth: 12 }],
-    ['a non-numeric balcony width', { styleId: 'balcony', balconyWidth: 'wide' }],
+    [
+      'a non-numeric balcony width',
+      { styleId: 'balcony', balconyWidth: 'wide' },
+    ],
   ])('rejects a window with %s', async (_label, patch) => {
     const dto = plainToInstance(CreateExhibitionDto, {
       ...base,

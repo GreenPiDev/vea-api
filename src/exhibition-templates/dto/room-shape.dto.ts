@@ -28,7 +28,7 @@ import {
 // its free edge — mirrors vea-frontend's MezzanineData (exhibitionTemplates.ts); the frontend's
 // mezzanineTemplate.ts builds the geometry and applies the finer fit rules (open hall, headroom, stair room).
 // Unlike windows/furniture it defines walls artworks hang on ("<wall>@mezz" wallRunIds), so it's part of the
-// template's shape lock (shapeChanged).
+// template's shape lock (lockedShapeViolated).
 export const MEZZANINE_WALL_IDS = ['north', 'south', 'east', 'west'] as const;
 
 export class MezzanineDto {
@@ -116,7 +116,7 @@ export class RectangleRoomShapeDto {
 
   // Where (room-local meters, origin at the room centre) and facing which way the visitor enters.
   // Omitted = vea-frontend's galleryLayout.ts default (2 m in front of the south wall, facing north);
-  // the frontend clamps it inside the walls. Not part of shapeChanged — it moves no wall artworks hang on.
+  // the frontend clamps it inside the walls. Not part of lockedShapeViolated — it moves no wall artworks hang on.
   @IsOptional()
   @ValidateNested()
   @Type(() => SpawnDto)

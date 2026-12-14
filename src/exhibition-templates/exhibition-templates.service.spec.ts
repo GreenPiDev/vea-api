@@ -230,10 +230,53 @@ describe('ExhibitionTemplatesService', () => {
       );
       await expect(
         service.update('template-1', ownerOrgId, {
-          roomShape: { kind: 'rectangle', width: 20, depth: 20 },
+          roomShape: { kind: 'rectangle', width: 10, depth: 8 },
         }),
       ).rejects.toBeInstanceOf(ConflictException);
       expect(prisma.exhibitionTemplate.update).not.toHaveBeenCalled();
+    });
+
+    it('rejects shrinking a used rectangle template, even when the other side grows', async () => {
+      prisma.exhibitionTemplate.findUnique.mockResolvedValue(
+        template({ _count: { exhibitions: 1 } }),
+      );
+      for (const [width, depth] of [
+        [13.5, 10],
+        [14, 9],
+        [20, 9.5],
+      ]) {
+        await expect(
+          service.update('template-1', ownerOrgId, {
+            roomShape: { kind: 'rectangle', width, depth },
+          }),
+        ).rejects.toBeInstanceOf(ConflictException);
+      }
+      expect(prisma.exhibitionTemplate.update).not.toHaveBeenCalled();
+    });
+
+    it('allows growing a used rectangle template (wall ids are size-independent)', async () => {
+      prisma.exhibitionTemplate.findUnique.mockResolvedValue(
+        template({ _count: { exhibitions: 1 } }),
+      );
+      const roomShape = { kind: 'rectangle' as const, width: 18, depth: 10 };
+      await service.update('template-1', ownerOrgId, { roomShape });
+      const data = prisma.exhibitionTemplate.update.mock.calls[0][0].data;
+      expect(data.roomShape).toEqual(roomShape);
+    });
+
+    it('rejects changing a used rectangle template into a custom footprint', async () => {
+      prisma.exhibitionTemplate.findUnique.mockResolvedValue(
+        template({ _count: { exhibitions: 1 } }),
+      );
+      await expect(
+        service.update('template-1', ownerOrgId, {
+          roomShape: {
+            kind: 'custom',
+            cells: [{ x: 0, z: 0 }],
+            spawn: { x: 0, z: 0, yaw: 0 },
+          },
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
     });
 
     it('treats adding or changing a mezzanine as a shape change once the template is used', async () => {

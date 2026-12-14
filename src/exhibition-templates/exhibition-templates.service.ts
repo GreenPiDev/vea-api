@@ -13,13 +13,19 @@ import { UpdateExhibitionTemplateDto } from './dto/update-exhibition-template.dt
 import { RoomShapeDto } from './dto/room-shape.dto';
 import { deriveTheme } from './theme';
 
-// True only when the *wall-defining* part of the shape actually differs —
-// width/depth for a rectangle, the cell set/spawn for a custom footprint.
+// True when the change would break a template already used by an exhibition
+// — i.e. the *wall-defining* part of the shape differs in a way placed
+// artworks can't survive. A rectangle may only grow: its wall ids
+// (north/south/east/west, plus "<wall>@mezz") don't depend on its size and
+// the room stays centred, so artworks (wall + order/alongFraction) and
+// furniture/lamps/spawn (absolute positions) all stay inside a larger room;
+// shrinking could push them outside the walls. A custom footprint's cell
+// set/spawn must stay identical (its wall runs are derived from the cells).
 // `ceilingLights` is deliberately excluded: it never affects wallRunIds (see
 // backendAdapter.ts's backendTemplateWallRuns), so a curator can keep
 // repositioning ceiling fixtures on an already-placed template without ever
 // tripping the shape lock below.
-function shapeChanged(stored: unknown, incoming: RoomShapeDto): boolean {
+function lockedShapeViolated(stored: unknown, incoming: RoomShapeDto): boolean {
   const prev = stored as RoomShapeDto;
   if (prev.kind !== incoming.kind) return true;
   if (incoming.kind === 'rectangle') {
@@ -33,8 +39,8 @@ function shapeChanged(stored: unknown, incoming: RoomShapeDto): boolean {
       stairEnd: string;
     }) => (m ? `${m.wallId}|${m.depth}|${m.top}|${m.stairEnd}` : '');
     return (
-      prevRect.width !== incoming.width ||
-      prevRect.depth !== incoming.depth ||
+      incoming.width < prevRect.width ||
+      incoming.depth < prevRect.depth ||
       mezz(prevRect.mezzanine) !== mezz(incoming.mezzanine)
     );
   }
@@ -176,13 +182,13 @@ export class ExhibitionTemplatesService {
       await this.assertFurnitureVisible(organizationId, dto.roomShape);
     }
     // A template already placed under at least one Exhibition has its room
-    // shape locked — changing rectangle dimensions or a custom grid's
+    // shape locked — shrinking rectangle dimensions or changing a custom grid's
     // cells/spawn would invalidate the wallRunId every already-placed
     // artwork's positionData points at (see backendAdapter.ts's
     // backendTemplateWallRuns), silently dropping them from the scene.
     // Color/texture/wallHeight stay editable regardless (cosmetic only, no
     // wallRunId is derived from them) — and so does `ceilingLights` (see
-    // shapeChanged's doc comment), so ExhibitionTemplateForm.tsx always sends
+    // lockedShapeViolated's doc comment), so ExhibitionTemplateForm.tsx always sends
     // a `roomShape` now (echoing the stored width/depth or cells/spawn
     // unchanged when shape-locked, only `ceilingLights` actually differs).
     // Enforced server-side too, not just hidden in the form, for direct API
@@ -190,10 +196,10 @@ export class ExhibitionTemplatesService {
     if (
       dto.roomShape &&
       template._count.exhibitions > 0 &&
-      shapeChanged(template.roomShape, dto.roomShape)
+      lockedShapeViolated(template.roomShape, dto.roomShape)
     ) {
       throw new ConflictException(
-        'Cannot change room shape while the template is used by an exhibition',
+        'Cannot change room shape while the template is used by an exhibition (a rectangle room may only grow)',
       );
     }
     const wallColor = dto.wallColor ?? template.wallColor;

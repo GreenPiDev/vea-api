@@ -107,7 +107,7 @@ export class CeilingLightDto {
 // Shared by exhibition-templates/dto/room-shape.dto.ts's RectangleRoomShapeDto/
 // CustomRoomShapeDto — same "cosmetic, no wallRunId derivation" reasoning as
 // CeilingLightDto above, so a template's room-shape lock (see
-// ExhibitionTemplatesService's shapeChanged) never looks at this field either.
+// ExhibitionTemplatesService's lockedShapeViolated) never looks at this field either.
 // Capped well above any realistic single-room furniture count while still
 // bounding the stored array and the per-room model-instance count rendered.
 export const MAX_FURNITURE_PER_ROOM = 20;
