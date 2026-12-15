@@ -35,7 +35,7 @@ const apiOrigin = new URL(API).origin;
 /** @type {{category: string, status: number, ms: number, bytes: number}[]} */
 const results = [];
 
-async function request(category, url) {
+async function request(category, url, visit) {
   const started = performance.now();
   let status = 0;
   let bytes = 0;
@@ -55,6 +55,7 @@ async function request(category, url) {
     status = 0; // network error / timeout
   }
   results.push({ category, status, ms: performance.now() - started, bytes });
+  if (visit && (status < 200 || status >= 300)) visit.failed += 1;
   return body;
 }
 
@@ -120,17 +121,18 @@ console.log(
 async function visitor(index) {
   if (RAMP_SECONDS > 0) await sleep((RAMP_SECONDS * 1000 * index) / VISITORS);
   const started = performance.now();
-  const before = results.length;
+  const visit = { failed: 0 };
 
   // Homepage: the list + one detail request per card (ExhibitionSelectCard)
   // + each card's cover image.
   const exhibitions =
-    (await request('api: GET /exhibitions', `${API}/exhibitions`)) ?? [];
+    (await request('api: GET /exhibitions', `${API}/exhibitions`, visit)) ?? [];
   const details = [];
   await pool(exhibitions, PER_VISITOR_CONCURRENCY, async (e) => {
     const d = await request(
       'api: GET /exhibitions/:id',
       `${API}/exhibitions/${e.id}`,
+      visit,
     );
     if (d) details.push(d);
   });
@@ -143,7 +145,7 @@ async function visitor(index) {
     })
     .filter(Boolean);
   await pool(covers, PER_VISITOR_CONCURRENCY, (url) =>
-    request('files: cover image', url),
+    request('files: cover image', url, visit),
   );
 
   // Entering the exhibition: its detail is already cached from the homepage
@@ -156,6 +158,7 @@ async function visitor(index) {
       (await request(
         'api: GET /furniture-assets/by-organization/:id',
         `${API}/furniture-assets/by-organization/${organizationId}`,
+        visit,
       )) ?? [];
     for (const asset of assets) {
       if (!usedFurnitureIds.has(asset.id)) continue;
@@ -164,14 +167,10 @@ async function visitor(index) {
     }
   }
   await pool(downloads, PER_VISITOR_CONCURRENCY, ([category, url]) =>
-    request(category, url),
+    request(category, url, visit),
   );
 
-  const mine = results.slice(before);
-  return {
-    ms: performance.now() - started,
-    failed: mine.filter((r) => r.status < 200 || r.status >= 300).length,
-  };
+  return { ms: performance.now() - started, failed: visit.failed };
 }
 
 const wallStart = performance.now();
