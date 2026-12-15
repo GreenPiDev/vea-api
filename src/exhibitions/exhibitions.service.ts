@@ -526,22 +526,38 @@ export class ExhibitionsService {
     ]);
 
     const artworkIds = links.map((link) => link.artworkId);
-    const viewCounts = await this.prisma.visitEvent.groupBy({
-      by: ['artworkId'],
-      where: { artworkId: { in: artworkIds }, eventType: 'ARTWORK_VIEW' },
-      _count: { artworkId: true },
-    });
+    const [viewCounts, offerCounts] = await Promise.all([
+      this.prisma.visitEvent.groupBy({
+        by: ['artworkId'],
+        where: { artworkId: { in: artworkIds }, eventType: 'ARTWORK_VIEW' },
+        _count: { artworkId: true },
+      }),
+      // Counted in the database so the curator's stats never need the
+      // org's whole offer list. An offer the buyer replaced with a newer
+      // one (supersededAt) isn't a separate offer, so it's left out.
+      this.prisma.offer.groupBy({
+        by: ['artworkId'],
+        where: { artworkId: { in: artworkIds }, supersededAt: null },
+        _count: { artworkId: true },
+      }),
+    ]);
     const viewCountByArtworkId = new Map(
       viewCounts.map((v) => [v.artworkId, v._count.artworkId]),
     );
+    const offerCountByArtworkId = new Map(
+      offerCounts.map((o) => [o.artworkId, o._count.artworkId]),
+    );
 
+    const artworks = links.map((link) => ({
+      artworkId: link.artworkId,
+      title: link.artwork.title,
+      viewCount: viewCountByArtworkId.get(link.artworkId) ?? 0,
+      offerCount: offerCountByArtworkId.get(link.artworkId) ?? 0,
+    }));
     return {
       totalVisitors,
-      artworks: links.map((link) => ({
-        artworkId: link.artworkId,
-        title: link.artwork.title,
-        viewCount: viewCountByArtworkId.get(link.artworkId) ?? 0,
-      })),
+      totalOffers: artworks.reduce((sum, a) => sum + a.offerCount, 0),
+      artworks,
     };
   }
 

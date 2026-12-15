@@ -85,6 +85,23 @@ export class OrganizationsController {
     return this.organizations.getArtistDetail(this.requireOrg(user), userId);
   }
 
+  // The curator's own org-wide offer list — same search/filters/paging as
+  // the SUPERADMIN detail page's `:id/offers`, scoped to the caller's org.
+  // Must stay above `:id/offers` (two segments too): Express would otherwise
+  // read `mine` as an organization id and the class-level SUPERADMIN role
+  // would 403 the curator.
+  @Get('mine/offers')
+  @Roles(UserRole.GALLERY_ADMIN)
+  listMyOffers(
+    @CurrentUser() user: JwtPayload,
+    @Query() query: OrgOffersQueryDto,
+  ) {
+    return this.organizations.listOffersForOverview(
+      this.requireOrg(user),
+      query,
+    );
+  }
+
   @Post('mine/artists')
   @Roles(UserRole.GALLERY_ADMIN)
   addMyArtist(@CurrentUser() user: JwtPayload, @Body() dto: AddOrgAdminDto) {

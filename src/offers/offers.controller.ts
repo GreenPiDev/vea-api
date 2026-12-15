@@ -23,7 +23,11 @@ import type { JwtPayload } from '../auth/strategies/jwt.strategy';
 export class OffersController {
   constructor(private readonly offers: OffersService) {}
 
+  // Every role except SUPERADMIN can buy (product decision 2026-12-15):
+  // sellers and gallery admins are buyers too, the platform owner isn't.
   @Post('artworks/:artworkId/offers')
+  @UseGuards(RolesGuard)
+  @Roles(UserRole.VISITOR, UserRole.SELLER, UserRole.GALLERY_ADMIN)
   create(
     @CurrentUser() user: JwtPayload,
     @Param('artworkId') artworkId: string,

@@ -34,6 +34,7 @@ describe('ExhibitionsService', () => {
       create: jest.Mock<Promise<unknown>, [unknown]>;
       findUnique: jest.Mock<Promise<unknown>, [unknown]>;
       findFirst: jest.Mock<Promise<unknown>, [unknown]>;
+      findMany: jest.Mock<Promise<unknown>, [unknown]>;
       update: jest.Mock<Promise<unknown>, [unknown]>;
       delete: jest.Mock<Promise<unknown>, [unknown]>;
       deleteMany: jest.Mock<Promise<unknown>, [unknown]>;
@@ -46,6 +47,10 @@ describe('ExhibitionsService', () => {
     visitEvent: {
       create: jest.Mock<Promise<unknown>, [unknown]>;
       count: jest.Mock<Promise<number>, [unknown]>;
+      groupBy: jest.Mock<Promise<unknown>, [unknown]>;
+    };
+    offer: {
+      groupBy: jest.Mock<Promise<unknown>, [unknown]>;
     };
     $transaction: jest.Mock;
   };
@@ -80,6 +85,7 @@ describe('ExhibitionsService', () => {
         create: jest.fn<Promise<unknown>, [unknown]>().mockResolvedValue({}),
         findUnique: jest.fn<Promise<unknown>, [unknown]>(),
         findFirst: jest.fn<Promise<unknown>, [unknown]>(),
+        findMany: jest.fn<Promise<unknown>, [unknown]>().mockResolvedValue([]),
         update: jest.fn<Promise<unknown>, [unknown]>().mockResolvedValue({}),
         delete: jest.fn<Promise<unknown>, [unknown]>().mockResolvedValue({}),
         deleteMany: jest
@@ -96,6 +102,10 @@ describe('ExhibitionsService', () => {
       visitEvent: {
         create: jest.fn<Promise<unknown>, [unknown]>().mockResolvedValue({}),
         count: jest.fn<Promise<number>, [unknown]>().mockResolvedValue(0),
+        groupBy: jest.fn<Promise<unknown>, [unknown]>().mockResolvedValue([]),
+      },
+      offer: {
+        groupBy: jest.fn<Promise<unknown>, [unknown]>().mockResolvedValue([]),
       },
       // Support both array-of-promises and interactive-callback $transaction forms.
       $transaction: jest.fn((arg: unknown) => {
@@ -668,6 +678,56 @@ describe('ExhibitionsService', () => {
       await expect(
         service.findOneOwn('exhibition-1', ownerOrgId),
       ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('getStatsForOwner', () => {
+    beforeEach(() => {
+      prisma.exhibition.findUnique.mockResolvedValue(
+        exhibitionWithStatus('ACTIVE'),
+      );
+      prisma.exhibitionArtwork.findMany.mockResolvedValue([
+        { artworkId: 'a1', artwork: { id: 'a1', title: 'One' } },
+        { artworkId: 'a2', artwork: { id: 'a2', title: 'Two' } },
+      ]);
+    });
+
+    it('returns per-artwork view and offer counts plus the exhibition total', async () => {
+      prisma.visitEvent.count.mockResolvedValueOnce(7);
+      prisma.visitEvent.groupBy.mockResolvedValueOnce([
+        { artworkId: 'a1', _count: { artworkId: 4 } },
+      ]);
+      prisma.offer.groupBy.mockResolvedValueOnce([
+        { artworkId: 'a1', _count: { artworkId: 2 } },
+        { artworkId: 'a2', _count: { artworkId: 3 } },
+      ]);
+
+      await expect(
+        service.getStatsForOwner('exhibition-1', ownerOrgId),
+      ).resolves.toEqual({
+        totalVisitors: 7,
+        totalOffers: 5,
+        artworks: [
+          { artworkId: 'a1', title: 'One', viewCount: 4, offerCount: 2 },
+          { artworkId: 'a2', title: 'Two', viewCount: 0, offerCount: 3 },
+        ],
+      });
+    });
+
+    it('counts offers in the database, leaving buyer-replaced ones out', async () => {
+      await service.getStatsForOwner('exhibition-1', ownerOrgId);
+      expect(prisma.offer.groupBy).toHaveBeenCalledWith({
+        by: ['artworkId'],
+        where: { artworkId: { in: ['a1', 'a2'] }, supersededAt: null },
+        _count: { artworkId: true },
+      });
+    });
+
+    it("403s another organization's exhibition", async () => {
+      await expect(
+        service.getStatsForOwner('exhibition-1', otherOrgId),
+      ).rejects.toThrow(ForbiddenException);
+      expect(prisma.offer.groupBy).not.toHaveBeenCalled();
     });
   });
 

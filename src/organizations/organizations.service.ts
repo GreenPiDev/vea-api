@@ -426,13 +426,23 @@ export class OrganizationsService {
             commissionTaxAmount: true,
             createdAt: true,
             respondedAt: true,
+            // Tells a buyer-replaced offer apart from a plain cancellation.
+            supersededAt: true,
             buyer: { select: { email: true } },
             artwork: {
               select: {
                 id: true,
                 title: true,
+                imageUrl: true,
                 artistDisplayName: true,
                 artistProfile: { select: { displayName: true } },
+                // Where the work hangs now (curator table's subtitle); a
+                // soft-deleted exhibition doesn't count, as in findMineAsSeller.
+                exhibitionLinks: {
+                  where: { exhibition: { deletedAt: null } },
+                  take: 1,
+                  select: { exhibition: { select: { title: true } } },
+                },
               },
             },
             transaction: {
