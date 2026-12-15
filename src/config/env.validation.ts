@@ -74,6 +74,15 @@ class EnvironmentVariables {
   @IsOptional()
   RATE_LIMIT_MAX: number = 60;
 
+  // GET /files (image proxy) limit, requests per IP per 60s — see
+  // files.controller.ts. Separate from RATE_LIMIT_MAX because one exhibition
+  // load fetches every artwork image at once; raise it for events where many
+  // visitors share one IP (venue Wi-Fi).
+  @IsNumber()
+  @Min(1)
+  @IsOptional()
+  FILES_RATE_LIMIT_MAX: number = 600;
+
   // Max size of the pg.Pool the Prisma driver adapter wraps, see prisma.service.ts.
   @IsNumber()
   @Min(1)

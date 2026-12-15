@@ -21,9 +21,28 @@ import { R2Service } from '../common/r2/r2.service';
 // page reloads — or several visitors behind one shared IP at an event — used
 // to hit 429 and the 3D scene silently dropped the works. Still bounded, since
 // every request streams bytes from R2 through this server.
-export const FILES_RATE_LIMIT = { limit: 600, ttl: 60_000 };
+// Overridable with FILES_RATE_LIMIT_MAX (validated in env.validation.ts), e.g.
+// raised for a launch event where dozens of visitors share the venue's IP.
+// Read per request from process.env rather than baked into the decorator at
+// import time, so it doesn't depend on module load order vs. ConfigModule.
+export const FILES_RATE_LIMIT_DEFAULT = 600;
+export const FILES_RATE_LIMIT_TTL = 60_000;
 
-@Throttle({ default: FILES_RATE_LIMIT })
+export function resolveFilesRateLimit(
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const value = Number(env.FILES_RATE_LIMIT_MAX);
+  return Number.isFinite(value) && value >= 1
+    ? value
+    : FILES_RATE_LIMIT_DEFAULT;
+}
+
+@Throttle({
+  default: {
+    limit: () => resolveFilesRateLimit(),
+    ttl: FILES_RATE_LIMIT_TTL,
+  },
+})
 @Controller('files')
 export class FilesController {
   constructor(private readonly r2: R2Service) {}
