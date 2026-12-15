@@ -26,11 +26,11 @@ async function discountErrors(
 }
 
 describe('maxDiscountPercent cap', () => {
-  it('is 30 percent', () => {
-    expect(MAX_DISCOUNT_PERCENT).toBe(30);
+  it('is 20 percent', () => {
+    expect(MAX_DISCOUNT_PERCENT).toBe(20);
   });
 
-  it.each([undefined, 0, 15, 30])('create accepts %p', async (value) => {
+  it.each([undefined, 0, 15, 20])('create accepts %p', async (value) => {
     expect(
       await discountErrors(CreateArtworkDto, {
         ...validArtwork,
@@ -39,7 +39,7 @@ describe('maxDiscountPercent cap', () => {
     ).toHaveLength(0);
   });
 
-  it.each([31, 50, 100])('create rejects %p', async (value) => {
+  it.each([21, 50, 100])('create rejects %p', async (value) => {
     expect(
       await discountErrors(CreateArtworkDto, {
         ...validArtwork,
@@ -63,12 +63,12 @@ describe('maxDiscountPercent cap', () => {
     ).toHaveLength(1);
   });
 
-  it('update accepts 30 and rejects 31', async () => {
+  it('update accepts 20 and rejects 21', async () => {
     expect(
-      await discountErrors(UpdateArtworkDto, { maxDiscountPercent: 30 }),
+      await discountErrors(UpdateArtworkDto, { maxDiscountPercent: 20 }),
     ).toHaveLength(0);
     expect(
-      await discountErrors(UpdateArtworkDto, { maxDiscountPercent: 31 }),
+      await discountErrors(UpdateArtworkDto, { maxDiscountPercent: 21 }),
     ).toHaveLength(1);
   });
 });
