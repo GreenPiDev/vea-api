@@ -417,6 +417,10 @@ model Offer {
   commissionTaxAmount BigInt?
   createdAt           DateTime        @default(now())
   respondedAt         DateTime?
+  // Set (together with status CANCELLED) when the same buyer sent a newer
+  // offer on the same artwork while this one was still undecided — the UI
+  // shows "buyer updated" instead of a plain cancel. Null on every other offer.
+  supersededAt        DateTime?
 
   artwork     Artwork      @relation(fields: [artworkId], references: [id])
   buyer       User         @relation(fields: [buyerId], references: [id])

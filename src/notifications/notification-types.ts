@@ -9,6 +9,7 @@
 // those clients in the same change — separate repos, no shared package.
 export const NOTIFICATION_TYPES = {
   OfferCreated: 'OFFER_CREATED',
+  OfferUpdated: 'OFFER_UPDATED',
   OfferDecision: 'OFFER_DECISION',
   ArtworkRemovalRequested: 'ARTWORK_REMOVAL_REQUESTED',
   ArtworkRemovalDecided: 'ARTWORK_REMOVAL_DECIDED',

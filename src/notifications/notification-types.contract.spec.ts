@@ -15,6 +15,7 @@ describe('cross-repo contract', () => {
   it('Notification.type values are unchanged', () => {
     expect(NOTIFICATION_TYPES).toEqual({
       OfferCreated: 'OFFER_CREATED',
+      OfferUpdated: 'OFFER_UPDATED',
       OfferDecision: 'OFFER_DECISION',
       ArtworkRemovalRequested: 'ARTWORK_REMOVAL_REQUESTED',
       ArtworkRemovalDecided: 'ARTWORK_REMOVAL_DECIDED',

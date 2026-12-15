@@ -92,13 +92,36 @@ export class OffersService {
       }
     }
 
-    const offer = await this.prisma.offer.create({
-      data: {
-        artworkId,
-        buyerId,
-        amount: dto.amount,
-        currency: artwork.currency,
-      },
+    // A buyer has one live offer per artwork: sending a new one replaces
+    // their own still-undecided one (CANCELLED + supersededAt, the seller's
+    // panel shows "buyer updated"). An offer the artist already decided on
+    // (artistDecision set) is left alone — that's a separate, plain new offer.
+    const { offer, previous } = await this.prisma.$transaction(async (tx) => {
+      const open = await tx.offer.findMany({
+        where: {
+          artworkId,
+          buyerId,
+          status: 'PENDING',
+          artistDecision: null,
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (open.length > 0) {
+        const now = new Date();
+        await tx.offer.updateMany({
+          where: { id: { in: open.map((o) => o.id) } },
+          data: { status: 'CANCELLED', respondedAt: now, supersededAt: now },
+        });
+      }
+      const created = await tx.offer.create({
+        data: {
+          artworkId,
+          buyerId,
+          amount: dto.amount,
+          currency: artwork.currency,
+        },
+      });
+      return { offer: created, previous: open[0] ?? null };
     });
 
     const recipients = [
@@ -109,7 +132,9 @@ export class OffersService {
     ];
     await this.notifications.createForMany(
       recipients,
-      NOTIFICATION_TYPES.OfferCreated,
+      previous
+        ? NOTIFICATION_TYPES.OfferUpdated
+        : NOTIFICATION_TYPES.OfferCreated,
       {
         offerId: offer.id,
         artworkId: artwork.id,
@@ -117,6 +142,9 @@ export class OffersService {
         // Prisma Json can't hold a bigint (JSON.stringify throws on it).
         amount: toSafeNumber(offer.amount),
         currency: offer.currency,
+        ...(previous && {
+          previousAmount: toSafeNumber(previous.amount),
+        }),
       },
     );
 
@@ -147,6 +175,9 @@ export class OffersService {
             },
           },
         },
+        // Only name/email, shown in the artist's approve/reject confirmation
+        // modal (product decision 2026-12-15) — never the full user row.
+        buyer: { select: { id: true, name: true, email: true } },
       },
       orderBy: { createdAt: 'desc' },
     });

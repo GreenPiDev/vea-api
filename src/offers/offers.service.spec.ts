@@ -189,6 +189,58 @@ describe('OffersService', () => {
       );
     });
 
+    it('replaces the buyer\'s own undecided offer: cancels it as superseded and notifies OFFER_UPDATED', async () => {
+      prisma.artwork.findUnique.mockResolvedValueOnce(artwork('LISTED'));
+      prisma.offer.findMany.mockResolvedValueOnce([
+        { id: 'old-1', amount: 40_000n },
+      ]);
+      prisma.offer.create.mockResolvedValueOnce({
+        id: 'offer-2',
+        amount: 50_000n,
+        currency: 'TRY',
+      });
+      await service.create(buyerId, 'artwork-1', { amount: 50_000 });
+
+      const [lookup] = prisma.offer.findMany.mock.calls[0] as [
+        { where: Record<string, unknown> },
+      ];
+      expect(lookup.where).toMatchObject({
+        artworkId: 'artwork-1',
+        buyerId,
+        status: 'PENDING',
+        artistDecision: null,
+      });
+      const [cancel] = prisma.offer.updateMany.mock.calls[0] as [
+        { where: { id: { in: string[] } }; data: Record<string, unknown> },
+      ];
+      expect(cancel.where.id.in).toEqual(['old-1']);
+      expect(cancel.data).toMatchObject({ status: 'CANCELLED' });
+      expect(cancel.data.supersededAt).toBeInstanceOf(Date);
+
+      const [, type, payload] = notifications.createForMany.mock.calls[0];
+      expect(type).toBe('OFFER_UPDATED');
+      expect(payload).toMatchObject({
+        offerId: 'offer-2',
+        amount: 50_000,
+        previousAmount: 40_000,
+      });
+    });
+
+    it('sends a plain OFFER_CREATED and cancels nothing when there is no open offer', async () => {
+      prisma.artwork.findUnique.mockResolvedValueOnce(artwork('LISTED'));
+      prisma.offer.create.mockResolvedValueOnce({
+        id: 'offer-1',
+        amount: 50_000n,
+        currency: 'TRY',
+      });
+      await service.create(buyerId, 'artwork-1', { amount: 50_000 });
+
+      expect(prisma.offer.updateMany).not.toHaveBeenCalled();
+      const [, type, payload] = notifications.createForMany.mock.calls[0];
+      expect(type).toBe('OFFER_CREATED');
+      expect(payload).not.toHaveProperty('previousAmount');
+    });
+
     it('rejects an offer on your own artwork', async () => {
       prisma.artwork.findUnique.mockResolvedValueOnce(artwork('LISTED'));
       await expect(
