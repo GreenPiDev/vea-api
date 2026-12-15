@@ -744,7 +744,7 @@ describe('ExhibitionsService', () => {
 
       await expect(
         service.recordArtworkView('exhibition-1', 'artwork-1', 'session-1'),
-      ).resolves.toEqual({ count: 1 });
+      ).resolves.toEqual({ count: 1, bidderCount: 0 });
 
       expect(prisma.visitEvent.create).toHaveBeenCalledWith({
         data: {
@@ -762,7 +762,23 @@ describe('ExhibitionsService', () => {
 
       await expect(
         service.recordArtworkView('exhibition-1', 'artwork-1', 'session-1'),
-      ).resolves.toEqual({ count: 1 });
+      ).resolves.toEqual({ count: 1, bidderCount: 0 });
+    });
+
+    it('returns the number of distinct bidders on the artwork', async () => {
+      prisma.visitEvent.count.mockResolvedValueOnce(5);
+      prisma.offer.groupBy.mockResolvedValueOnce([
+        { buyerId: 'buyer-1' },
+        { buyerId: 'buyer-2' },
+      ]);
+
+      await expect(
+        service.recordArtworkView('exhibition-1', 'artwork-1', 'session-1'),
+      ).resolves.toEqual({ count: 5, bidderCount: 2 });
+      expect(prisma.offer.groupBy).toHaveBeenCalledWith({
+        by: ['buyerId'],
+        where: { artworkId: 'artwork-1' },
+      });
     });
 
     it('rethrows non-duplicate errors instead of swallowing them', async () => {

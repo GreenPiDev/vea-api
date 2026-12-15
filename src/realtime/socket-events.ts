@@ -16,6 +16,11 @@ export const SOCKET_EVENTS = {
   // Server -> Client
   ExhibitionVisitorCount: 'exhibition:visitorCount',
   ExhibitionError: 'exhibition:error',
+  // Server -> Client — an artwork hanging in this exhibition was just sold
+  // (artist-approved offer or real SOLD), sent to its visitor room so open
+  // scenes show the red dot / hide the offer form without a reload.
+  // Payload: { exhibitionId, artworkId }.
+  ExhibitionArtworkSold: 'exhibition:artworkSold',
   // Server -> Client — pushed to a specific authenticated user's
   // `user:<id>` room (see NotificationsGateway), not an exhibition room.
   NotificationCreated: 'notification:created',

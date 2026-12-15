@@ -147,6 +147,36 @@ export class ExhibitionGateway implements OnGatewayDisconnect {
     }
   }
 
+  /**
+   * Tells everyone currently inside an exhibition that hangs this artwork
+   * that it's sold — the scene marks it in place (no refetch, no rebuild).
+   * Best-effort: a failed lookup/emit is logged, never thrown, so it can't
+   * fail the sale itself (a later visit reads the sold state over REST).
+   */
+  async broadcastArtworkSold(artworkId: string): Promise<void> {
+    try {
+      const links = await this.prisma.exhibitionArtwork.findMany({
+        where: {
+          artworkId,
+          exhibition: { status: 'ACTIVE', deletedAt: null },
+        },
+        select: { exhibitionId: true },
+      });
+      for (const { exhibitionId } of links) {
+        this.server
+          .to(roomName(exhibitionId))
+          .emit(SOCKET_EVENTS.ExhibitionArtworkSold, {
+            exhibitionId,
+            artworkId,
+          });
+      }
+    } catch (err) {
+      this.logger.warn(
+        `artworkSold broadcast failed for ${artworkId}: ${String(err)}`,
+      );
+    }
+  }
+
   private async leaveRoom(client: Socket, exhibitionId: string): Promise<void> {
     await client.leave(roomName(exhibitionId));
     socketData(client).exhibitionId = undefined;

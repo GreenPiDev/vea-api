@@ -11,6 +11,7 @@ import { PaymentService } from '../payments/payment.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NOTIFICATION_TYPES } from '../notifications/notification-types';
 import { OrganizationsService } from '../organizations/organizations.service';
+import { ExhibitionGateway } from '../realtime/exhibition.gateway';
 import { CreateOfferDto } from './dto/create-offer.dto';
 import { calculateCommission, minimumOfferAmount } from './commission';
 import { toSafeNumber } from '../common/bigint-json';
@@ -43,6 +44,7 @@ export class OffersService {
     private readonly payments: PaymentService,
     private readonly notifications: NotificationsService,
     private readonly organizations: OrganizationsService,
+    private readonly exhibitionRealtime: ExhibitionGateway,
   ) {}
 
   async create(buyerId: string, artworkId: string, dto: CreateOfferDto) {
@@ -233,6 +235,12 @@ export class OffersService {
       data: { artistDecision: decision },
     });
 
+    // An approval makes the artwork sold for display (hasApprovedOffer) —
+    // visitors inside a show hanging it see the red dot right away.
+    if (decision === 'APPROVED') {
+      await this.exhibitionRealtime.broadcastArtworkSold(offer.artworkId);
+    }
+
     const artistUser = await this.prisma.user.findUniqueOrThrow({
       where: { id: offer.artwork.artistProfile.userId },
     });
@@ -280,11 +288,45 @@ export class OffersService {
 
   async cancel(id: string, userId: string) {
     const offer = await this.assertBuyer(id, userId);
+    // Once the artist has recorded a decision the offer is no longer the
+    // buyer's to withdraw: an APPROVED one is what marks the artwork sold
+    // (hasApprovedOffer ignores status), so cancelling it would leave the
+    // work "sold" to nobody; a REJECTED one is already closed.
+    if (offer.artistDecision) {
+      throw new ConflictException(
+        'The artist has already decided on this offer',
+      );
+    }
     this.assertTransition(offer.status, 'CANCELLED');
-    return this.prisma.offer.update({
+    const cancelled = await this.prisma.offer.update({
       where: { id },
       data: { status: 'CANCELLED', respondedAt: new Date() },
     });
+
+    // Same recipients as a new/updated offer: the artist and their org's
+    // admins. Goes out over the notification socket right away, so their
+    // offer tables refresh live (vea-frontend's useRealtimeQuerySync).
+    const artistUser = await this.prisma.user.findUniqueOrThrow({
+      where: { id: offer.artwork.artistProfile.userId },
+    });
+    await this.notifications.createForMany(
+      [
+        artistUser.id,
+        ...(await this.organizations.getOrgAdminUserIds(
+          artistUser.organizationId,
+        )),
+      ],
+      NOTIFICATION_TYPES.OfferCancelled,
+      {
+        offerId: offer.id,
+        artworkId: offer.artworkId,
+        artworkTitle: offer.artwork.title,
+        amount: toSafeNumber(offer.amount),
+        currency: offer.currency,
+      },
+    );
+
+    return cancelled;
   }
 
   async accept(id: string, userId: string) {
@@ -390,7 +432,7 @@ export class OffersService {
       await this.payments.releaseFunds(transaction.providerRef);
     }
 
-    return this.prisma.$transaction(async (tx) => {
+    const released = await this.prisma.$transaction(async (tx) => {
       await tx.transaction.update({
         where: { offerId: id },
         data: { status: 'RELEASED', releasedAt: new Date() },
@@ -401,6 +443,9 @@ export class OffersService {
       });
       return tx.offer.update({ where: { id }, data: { status: 'RELEASED' } });
     });
+    // After the commit, so no visitor is told "sold" for a rolled-back sale.
+    await this.exhibitionRealtime.broadcastArtworkSold(offer.artworkId);
+    return released;
   }
 
   private assertTransition(current: OfferStatus, next: OfferStatus) {

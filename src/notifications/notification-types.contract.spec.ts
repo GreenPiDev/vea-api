@@ -17,6 +17,7 @@ describe('cross-repo contract', () => {
       OfferCreated: 'OFFER_CREATED',
       OfferUpdated: 'OFFER_UPDATED',
       OfferDecision: 'OFFER_DECISION',
+      OfferCancelled: 'OFFER_CANCELLED',
       ArtworkRemovalRequested: 'ARTWORK_REMOVAL_REQUESTED',
       ArtworkRemovalDecided: 'ARTWORK_REMOVAL_DECIDED',
       ArtworkFavorited: 'ARTWORK_FAVORITED',
@@ -31,6 +32,7 @@ describe('cross-repo contract', () => {
       ExhibitionUnwatch: 'exhibition:unwatch',
       ExhibitionVisitorCount: 'exhibition:visitorCount',
       ExhibitionError: 'exhibition:error',
+      ExhibitionArtworkSold: 'exhibition:artworkSold',
       NotificationCreated: 'notification:created',
     });
   });

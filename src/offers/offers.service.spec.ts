@@ -10,6 +10,7 @@ import { PaymentService } from '../payments/payment.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { UsersService } from '../users/users.service';
+import { ExhibitionGateway } from '../realtime/exhibition.gateway';
 
 describe('OffersService', () => {
   const buyerId = 'user-buyer';
@@ -83,6 +84,9 @@ describe('OffersService', () => {
     create: jest.Mock<Promise<unknown>, [string, string, object]>;
     createForMany: jest.Mock<Promise<unknown>, [string[], string, object]>;
   };
+  let exhibitionRealtime: {
+    broadcastArtworkSold: jest.Mock<Promise<void>, [string]>;
+  };
   let service: OffersService;
 
   beforeEach(() => {
@@ -145,11 +149,17 @@ describe('OffersService', () => {
       prisma as unknown as PrismaService,
       {} as unknown as UsersService,
     );
+    exhibitionRealtime = {
+      broadcastArtworkSold: jest
+        .fn<Promise<void>, [string]>()
+        .mockResolvedValue(undefined),
+    };
     service = new OffersService(
       prisma as unknown as PrismaService,
       payments as unknown as PaymentService,
       notifications as unknown as NotificationsService,
       organizations,
+      exhibitionRealtime as unknown as ExhibitionGateway,
     );
   });
 
@@ -464,6 +474,9 @@ describe('OffersService', () => {
         where: { id: 'offer-1' },
         data: { status: 'RELEASED' },
       });
+      expect(exhibitionRealtime.broadcastArtworkSold).toHaveBeenCalledWith(
+        'artwork-1',
+      );
     });
 
     it('rejects releasing an offer that has not been marked DELIVERED', async () => {
@@ -505,6 +518,74 @@ describe('OffersService', () => {
     });
   });
 
+  describe('cancel', () => {
+    it('lets the buyer withdraw an undecided PENDING offer', async () => {
+      prisma.offer.findUniqueOrThrow.mockResolvedValueOnce(
+        offerWithStatus('PENDING', { artistDecision: null }),
+      );
+      await service.cancel('offer-1', buyerId);
+      const [call] = prisma.offer.update.mock.calls[0] as [
+        { where: { id: string }; data: { status: string; respondedAt: Date } },
+      ];
+      expect(call.where).toEqual({ id: 'offer-1' });
+      expect(call.data.status).toBe('CANCELLED');
+      expect(call.data.respondedAt).toBeInstanceOf(Date);
+    });
+
+    it('notifies the artist + org admins with OFFER_CANCELLED', async () => {
+      prisma.offer.findUniqueOrThrow.mockResolvedValueOnce(
+        offerWithStatus('PENDING', { artistDecision: null }),
+      );
+      prisma.user.findMany.mockResolvedValueOnce([{ id: 'admin-1' }]);
+
+      await service.cancel('offer-1', buyerId);
+
+      expect(notifications.createForMany).toHaveBeenCalledWith(
+        [sellerId, 'admin-1'],
+        'OFFER_CANCELLED',
+        {
+          offerId: 'offer-1',
+          artworkId: 'artwork-1',
+          artworkTitle: 'Test Artwork',
+          amount: 100_000,
+          currency: 'TRY',
+        },
+      );
+    });
+
+    it('rejects someone who is not the buyer', async () => {
+      prisma.offer.findUniqueOrThrow.mockResolvedValueOnce(
+        offerWithStatus('PENDING', { artistDecision: null }),
+      );
+      await expect(service.cancel('offer-1', otherId)).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(prisma.offer.update).not.toHaveBeenCalled();
+    });
+
+    it.each(['APPROVED', 'REJECTED'])(
+      'refuses once the artist has decided (%s)',
+      async (decision) => {
+        prisma.offer.findUniqueOrThrow.mockResolvedValueOnce(
+          offerWithStatus('PENDING', { artistDecision: decision }),
+        );
+        await expect(service.cancel('offer-1', buyerId)).rejects.toThrow(
+          ConflictException,
+        );
+        expect(prisma.offer.update).not.toHaveBeenCalled();
+        expect(notifications.createForMany).not.toHaveBeenCalled();
+      },
+    );
+
+    it('refuses an offer that is no longer PENDING', async () => {
+      prisma.offer.findUniqueOrThrow.mockResolvedValueOnce(
+        offerWithStatus('ACCEPTED', { artistDecision: null }),
+      );
+      await expect(service.cancel('offer-1', buyerId)).rejects.toThrow();
+      expect(prisma.offer.update).not.toHaveBeenCalled();
+    });
+  });
+
   describe('setArtistDecision', () => {
     it('records the decision and notifies the buyer + org admins', async () => {
       prisma.offer.findUniqueOrThrow.mockResolvedValueOnce(
@@ -523,6 +604,17 @@ describe('OffersService', () => {
         'OFFER_DECISION',
         expect.objectContaining({ decision: 'APPROVED' }) as object,
       );
+      expect(exhibitionRealtime.broadcastArtworkSold).toHaveBeenCalledWith(
+        'artwork-1',
+      );
+    });
+
+    it('does not broadcast "sold" for a rejection', async () => {
+      prisma.offer.findUniqueOrThrow.mockResolvedValueOnce(
+        offerWithStatus('PENDING'),
+      );
+      await service.setArtistDecision('offer-1', sellerId, 'REJECTED');
+      expect(exhibitionRealtime.broadcastArtworkSold).not.toHaveBeenCalled();
     });
 
     it('rejects a non-seller', async () => {

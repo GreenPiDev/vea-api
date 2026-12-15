@@ -502,10 +502,20 @@ export class ExhibitionsService {
         err.code === 'P2002';
       if (!isDuplicate) throw err;
     }
-    const count = await this.prisma.visitEvent.count({
-      where: { artworkId, eventType: 'ARTWORK_VIEW' },
-    });
-    return { count };
+    // bidderCount = distinct people who ever made an offer on the work
+    // (shown to visitors as social proof). Counted per buyer, not per offer:
+    // a buyer replacing their offer is still one person. Only the number
+    // leaves the server — never who they are or how much they offered.
+    const [count, bidders] = await Promise.all([
+      this.prisma.visitEvent.count({
+        where: { artworkId, eventType: 'ARTWORK_VIEW' },
+      }),
+      this.prisma.offer.groupBy({
+        by: ['buyerId'],
+        where: { artworkId },
+      }),
+    ]);
+    return { count, bidderCount: bidders.length };
   }
 
   // Cumulative (all-time) visitor count — distinct from the live/concurrent

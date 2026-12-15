@@ -7,6 +7,7 @@ describe('ExhibitionGateway', () => {
   let prisma: {
     exhibition: { findUnique: jest.Mock<Promise<unknown>, [unknown]> };
     visitEvent: { create: jest.Mock<Promise<unknown>, [unknown]> };
+    exhibitionArtwork: { findMany: jest.Mock<Promise<unknown>, [unknown]> };
   };
   let gateway: ExhibitionGateway;
   let rooms: Map<string, Set<string>>;
@@ -38,6 +39,9 @@ describe('ExhibitionGateway', () => {
       exhibition: { findUnique: jest.fn<Promise<unknown>, [unknown]>() },
       visitEvent: {
         create: jest.fn<Promise<unknown>, [unknown]>().mockResolvedValue({}),
+      },
+      exhibitionArtwork: {
+        findMany: jest.fn<Promise<unknown>, [unknown]>().mockResolvedValue([]),
       },
     };
     gateway = new ExhibitionGateway(prisma as unknown as PrismaService);
@@ -216,6 +220,45 @@ describe('ExhibitionGateway', () => {
         'exhibition:exh-1',
         'exhibition:exh-1:watchers',
       ]);
+    });
+  });
+
+  describe('broadcastArtworkSold', () => {
+    it('emits to the visitor room of every active exhibition hanging the artwork', async () => {
+      prisma.exhibitionArtwork.findMany.mockResolvedValueOnce([
+        { exhibitionId: 'exh-1' },
+        { exhibitionId: 'exh-2' },
+      ]);
+      await gateway.broadcastArtworkSold('art-1');
+
+      expect(prisma.exhibitionArtwork.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            artworkId: 'art-1',
+            exhibition: { status: 'ACTIVE', deletedAt: null },
+          },
+        }),
+      );
+      expect(emittedTo).toEqual([
+        {
+          room: 'exhibition:exh-1',
+          event: SOCKET_EVENTS.ExhibitionArtworkSold,
+          payload: { exhibitionId: 'exh-1', artworkId: 'art-1' },
+        },
+        {
+          room: 'exhibition:exh-2',
+          event: SOCKET_EVENTS.ExhibitionArtworkSold,
+          payload: { exhibitionId: 'exh-2', artworkId: 'art-1' },
+        },
+      ]);
+    });
+
+    it('never throws — a failed lookup must not fail the sale', async () => {
+      prisma.exhibitionArtwork.findMany.mockRejectedValueOnce(new Error('db'));
+      await expect(
+        gateway.broadcastArtworkSold('art-1'),
+      ).resolves.toBeUndefined();
+      expect(emittedTo).toEqual([]);
     });
   });
 });

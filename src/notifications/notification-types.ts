@@ -11,6 +11,7 @@ export const NOTIFICATION_TYPES = {
   OfferCreated: 'OFFER_CREATED',
   OfferUpdated: 'OFFER_UPDATED',
   OfferDecision: 'OFFER_DECISION',
+  OfferCancelled: 'OFFER_CANCELLED',
   ArtworkRemovalRequested: 'ARTWORK_REMOVAL_REQUESTED',
   ArtworkRemovalDecided: 'ARTWORK_REMOVAL_DECIDED',
   ArtworkFavorited: 'ARTWORK_FAVORITED',
