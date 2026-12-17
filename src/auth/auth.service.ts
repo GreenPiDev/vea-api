@@ -1,4 +1,8 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service';
@@ -8,6 +12,9 @@ import { MailService } from '../mail/mail.service';
 const CODE_TTL_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
 const BCRYPT_ROUNDS = 10;
+
+// The frontend recognises the 403 status; the message is for logs/clients.
+const deactivated = () => new ForbiddenException('Account deactivated');
 
 function generateCode(): string {
   return Math.floor(100000 + Math.random() * 900000).toString();
@@ -28,6 +35,7 @@ export class AuthService {
   // use in AuthController) once real emails go out.
   async requestCode(email: string): Promise<string> {
     const user = await this.users.findOrCreateByEmail(email);
+    if (user.deactivatedAt) throw deactivated();
 
     // Invalidate any still-usable prior codes so only the newest one works.
     await this.prisma.verificationCode.updateMany({
@@ -89,6 +97,9 @@ export class AuthService {
       where: { id: record.id },
       data: { consumedAt: new Date() },
     });
+
+    // Only after the code matched, so a wrong guess learns nothing.
+    if (user.deactivatedAt) throw deactivated();
 
     const accessToken = await this.jwt.signAsync({
       sub: user.id,

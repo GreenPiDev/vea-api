@@ -189,4 +189,16 @@ describe('AuthService', () => {
       });
     });
   });
+
+  it('sends no code to a deactivated account', async () => {
+    users.findOrCreateByEmail.mockResolvedValueOnce({
+      ...user,
+      deactivatedAt: new Date(),
+    } as typeof user);
+
+    await expect(service.requestCode(user.email)).rejects.toThrow(
+      'Account deactivated',
+    );
+    expect(mail.sendVerificationCode).not.toHaveBeenCalled();
+  });
 });

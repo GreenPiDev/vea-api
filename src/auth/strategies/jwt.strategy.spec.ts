@@ -58,6 +58,20 @@ describe('JwtStrategy.validate', () => {
     );
   });
 
+  it('rejects a deactivated user holding a valid token', async () => {
+    findUnique.mockResolvedValueOnce({
+      id: 'user-1',
+      email: 'admin@example.com',
+      role: 'GALLERY_ADMIN',
+      organizationId: 'org-1',
+      deactivatedAt: new Date(),
+    });
+
+    await expect(strategy.validate(tokenClaims)).rejects.toThrow(
+      UnauthorizedException,
+    );
+  });
+
   it('looks the user up by the token subject only', async () => {
     findUnique.mockResolvedValueOnce({
       id: 'user-1',

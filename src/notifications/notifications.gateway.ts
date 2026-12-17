@@ -10,6 +10,7 @@ import type { Server, Socket } from 'socket.io';
 import type { JwtPayload } from '../auth/strategies/jwt.strategy';
 import { SOCKET_EVENTS } from '../realtime/socket-events';
 import { getCorsOrigins } from '../config/cors-origins';
+import { PrismaService } from '../prisma/prisma.service';
 
 function userRoom(userId: string): string {
   return `user:${userId}`;
@@ -37,6 +38,7 @@ export class NotificationsGateway implements OnGatewayConnection {
   constructor(
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly prisma: PrismaService,
   ) {}
 
   async handleConnection(client: Socket): Promise<void> {
@@ -47,6 +49,11 @@ export class NotificationsGateway implements OnGatewayConnection {
       const payload = await this.jwt.verifyAsync<JwtPayload>(token, {
         secret: this.config.get<string>('JWT_SECRET'),
       });
+      const user = await this.prisma.user.findUnique({
+        where: { id: payload.sub },
+        select: { deactivatedAt: true },
+      });
+      if (!user || user.deactivatedAt) return;
       await client.join(userRoom(payload.sub));
     } catch (err) {
       // Expired/invalid token — treat the same as no token, stay anonymous.
@@ -54,6 +61,11 @@ export class NotificationsGateway implements OnGatewayConnection {
         `Socket auth failed, staying anonymous: ${String(err)}`,
       );
     }
+  }
+
+  /** Drops the user's open sockets (all instances, via the Redis adapter). */
+  disconnectUser(userId: string): void {
+    this.server.in(userRoom(userId)).disconnectSockets(true);
   }
 
   emitToUser(userId: string, notification: unknown): void {

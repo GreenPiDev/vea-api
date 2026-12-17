@@ -36,10 +36,17 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   async validate(payload: JwtPayload): Promise<JwtPayload> {
     const user = await this.prisma.user.findUnique({
       where: { id: payload.sub },
-      select: { id: true, email: true, role: true, organizationId: true },
+      select: {
+        id: true,
+        email: true,
+        role: true,
+        organizationId: true,
+        deactivatedAt: true,
+      },
     });
-    if (!user) {
-      // Deleted user (e.g. after a data reset) holding a still-valid token.
+    if (!user || user.deactivatedAt) {
+      // Deleted (e.g. after a data reset) or deactivated user holding a
+      // still-valid token.
       throw new UnauthorizedException();
     }
     return {

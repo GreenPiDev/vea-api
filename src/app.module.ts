@@ -9,6 +9,7 @@ import { PrismaModule } from './prisma/prisma.module';
 import { HealthModule } from './health/health.module';
 import { AuthModule } from './auth/auth.module';
 import { UsersModule } from './users/users.module';
+import { UserAdminModule } from './user-admin/user-admin.module';
 import { ArtistProfilesModule } from './artist-profiles/artist-profiles.module';
 import { OrganizationsModule } from './organizations/organizations.module';
 import { ArtworksModule } from './artworks/artworks.module';
@@ -43,6 +44,7 @@ import { FavoritesModule } from './favorites/favorites.module';
     PrismaModule,
     HealthModule,
     UsersModule,
+    UserAdminModule,
     AuthModule,
     ArtistProfilesModule,
     OrganizationsModule,

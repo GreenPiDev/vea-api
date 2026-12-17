@@ -139,6 +139,10 @@ model User {
   organizationId    String?
   marketingSourceId String?
   createdAt         DateTime @default(now())
+  /// Set by a SUPERADMIN (src/user-admin): the account can't sign in and its
+  /// live sessions are refused. Null = active. The user's offers, orders and
+  /// artworks are untouched.
+  deactivatedAt     DateTime?
 
   organization           Organization?           @relation(fields: [organizationId], references: [id])
   marketingSource        MarketingSource?        @relation(fields: [marketingSourceId], references: [id])
