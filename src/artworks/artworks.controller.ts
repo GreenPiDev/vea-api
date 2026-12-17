@@ -21,6 +21,7 @@ import { ArtworksService } from './artworks.service';
 import { CreateArtworkDto } from './dto/create-artwork.dto';
 import { UpdateArtworkDto } from './dto/update-artwork.dto';
 import { SetArtworkStatusDto } from './dto/set-artwork-status.dto';
+import { MyArtworksQueryDto } from './dto/my-artworks-query.dto';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -49,14 +50,24 @@ export class ArtworksController {
 
   @Get('mine')
   @UseGuards(JwtAuthGuard)
-  listMine(@CurrentUser() user: JwtPayload) {
-    return this.artworks.findOwn(user.sub);
+  listMine(
+    @CurrentUser() user: JwtPayload,
+    @Query() query: MyArtworksQueryDto,
+  ) {
+    return this.artworks.findOwn(user.sub, query);
   }
 
   @Get('mine/stats')
   @UseGuards(JwtAuthGuard)
   getMyStats(@CurrentUser() user: JwtPayload) {
     return this.artworks.getStatsForArtist(user.sub);
+  }
+
+  // Must come after 'mine/stats' so "stats" isn't read as an artwork id.
+  @Get('mine/:id')
+  @UseGuards(JwtAuthGuard)
+  getMine(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
+    return this.artworks.findOneOwn(id, user.sub);
   }
 
   // Must come before ':id' so "organization" isn't swallowed as an artwork id.

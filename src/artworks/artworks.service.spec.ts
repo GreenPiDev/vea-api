@@ -25,11 +25,14 @@ describe('ArtworksService', () => {
       create: jest.Mock<Promise<unknown>, [unknown]>;
       findUnique: jest.Mock<Promise<unknown>, [unknown]>;
       findMany: jest.Mock<Promise<unknown>, [unknown]>;
+      findFirst: jest.Mock<Promise<unknown>, [unknown]>;
+      count: jest.Mock<Promise<number>, [unknown]>;
       update: jest.Mock<Promise<unknown>, [unknown]>;
     };
     exhibitionArtwork: {
       findFirst: jest.Mock<Promise<unknown>, [unknown]>;
     };
+    $transaction: (queries: Promise<unknown>[]) => Promise<unknown[]>;
     user: {
       findUniqueOrThrow: jest.Mock<Promise<unknown>, [unknown]>;
     };
@@ -65,6 +68,8 @@ describe('ArtworksService', () => {
         create: jest.fn<Promise<unknown>, [unknown]>().mockResolvedValue({}),
         findUnique: jest.fn<Promise<unknown>, [unknown]>(),
         findMany: jest.fn<Promise<unknown>, [unknown]>().mockResolvedValue([]),
+        findFirst: jest.fn<Promise<unknown>, [unknown]>(),
+        count: jest.fn<Promise<number>, [unknown]>().mockResolvedValue(0),
         update: jest.fn<Promise<unknown>, [unknown]>().mockResolvedValue({}),
       },
       exhibitionArtwork: {
@@ -72,6 +77,7 @@ describe('ArtworksService', () => {
           .fn<Promise<unknown>, [unknown]>()
           .mockResolvedValue(null),
       },
+      $transaction: (queries) => Promise.all(queries),
       user: {
         findUniqueOrThrow: jest
           .fn<Promise<unknown>, [unknown]>()
@@ -116,6 +122,74 @@ describe('ArtworksService', () => {
         { data: { artistProfileId: string } },
       ];
       expect(args.data.artistProfileId).toBe(profile.id);
+    });
+  });
+
+  describe('findOwn', () => {
+    const listArgs = () =>
+      prisma.artwork.findMany.mock.calls[0][0] as {
+        where: Record<string, unknown>;
+        skip: number;
+        take: number;
+      };
+
+    it('returns the requested page with the total', async () => {
+      prisma.artwork.count.mockResolvedValueOnce(45);
+
+      const result = await service.findOwn(ownerUserId, {
+        page: 3,
+        pageSize: 20,
+      });
+
+      expect(result).toEqual({ items: [], total: 45, page: 3, pageSize: 20 });
+      expect(listArgs()).toMatchObject({ skip: 40, take: 20 });
+      expect(listArgs().where).toEqual({
+        artistProfileId: profile.id,
+        status: undefined,
+      });
+    });
+
+    it('applies search and status to both the rows and the count', async () => {
+      await service.findOwn(ownerUserId, {
+        page: 1,
+        pageSize: 20,
+        search: 'deniz',
+        status: 'LISTED',
+      });
+
+      const contains = { contains: 'deniz', mode: 'insensitive' };
+      const where = {
+        artistProfileId: profile.id,
+        status: 'LISTED',
+        OR: [
+          { title: contains },
+          { artistDisplayName: contains },
+          { technique: contains },
+        ],
+      };
+      expect(listArgs().where).toEqual(where);
+      expect(prisma.artwork.count).toHaveBeenCalledWith({ where });
+    });
+  });
+
+  describe('findOneOwn', () => {
+    it('looks the work up among the caller-owned ones only', async () => {
+      prisma.artwork.findFirst.mockResolvedValueOnce({ id: 'artwork-1' });
+
+      await service.findOneOwn('artwork-1', ownerUserId);
+
+      expect(prisma.artwork.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'artwork-1', artistProfileId: profile.id },
+        }),
+      );
+    });
+
+    it("404s on a missing or someone else's work", async () => {
+      prisma.artwork.findFirst.mockResolvedValueOnce(null);
+      await expect(
+        service.findOneOwn('artwork-1', ownerUserId),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 

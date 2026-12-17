@@ -6,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { ArtworkStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { containsSearch, paginate } from '../common/pagination/paginate';
+import { MyArtworksQueryDto } from './dto/my-artworks-query.dto';
 import { ArtistProfilesService } from '../artist-profiles/artist-profiles.service';
 import { R2Service } from '../common/r2/r2.service';
 import { FileUrlService } from '../common/r2/file-url.service';
@@ -19,6 +21,26 @@ import { SOLD_FOR_DISPLAY_OFFER_WHERE } from '../offers/offer-rules';
 const PUBLIC_STATUSES: ArtworkStatus[] = ['LISTED', 'IN_EXHIBITION'];
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 100;
+
+// What the seller's own list and edit page get with each work.
+const OWN_ARTWORK_INCLUDE = {
+  // Shown in the seller's ArtworkList as "N favorites".
+  _count: { select: { favorites: true } },
+  // Which exhibition(s) the work is placed in — excludes links to a
+  // soft-deleted exhibition, same reasoning as findByOrganization.
+  exhibitionLinks: {
+    where: { exhibition: { deletedAt: null } },
+    include: {
+      exhibition: { select: { id: true, title: true, status: true } },
+    },
+  },
+  // So ArtworkList.tsx can swap the delete button for a "request pending"
+  // badge instead of letting the seller open a second removal request.
+  removalRequests: {
+    where: { status: 'PENDING' },
+    select: { id: true, status: true, exhibitionId: true },
+  },
+} satisfies Prisma.ArtworkInclude;
 
 @Injectable()
 export class ArtworksService {
@@ -111,30 +133,43 @@ export class ArtworksService {
     });
   }
 
-  async findOwn(userId: string) {
+  // Server-side paginated: search and the status filter run in the database,
+  // over all of the seller's works, not just the requested page.
+  async findOwn(userId: string, query: MyArtworksQueryDto) {
     const profile = await this.artistProfiles.getOwnOrThrow(userId);
-    return this.prisma.artwork.findMany({
-      where: { artistProfileId: profile.id },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        // Shown in the artist's ArtworkList as "N favorites".
-        _count: { select: { favorites: true } },
-        // Lets the artist see which exhibition(s) an artwork is currently
-        // placed in — excludes links to a soft-deleted exhibition, same
-        // reasoning as findByOrganization above.
-        exhibitionLinks: {
-          where: { exhibition: { deletedAt: null } },
-          include: { exhibition: true },
-        },
-        // So ArtworkList.tsx can swap the delete button for a "request
-        // pending" badge instead of letting the artist re-open a second
-        // removal request for the same artwork.
-        removalRequests: {
-          where: { status: 'PENDING' },
-          select: { id: true, status: true, exhibitionId: true },
-        },
-      },
+    const where: Prisma.ArtworkWhereInput = {
+      artistProfileId: profile.id,
+      status: query.status,
+      ...containsSearch(query.search, (c) => [
+        { title: c },
+        { artistDisplayName: c },
+        { technique: c },
+      ]),
+    };
+    return paginate(query, (page) =>
+      this.prisma.$transaction([
+        this.prisma.artwork.findMany({
+          where,
+          ...page,
+          // id breaks createdAt ties, so no row repeats or goes missing
+          // between two pages.
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          include: OWN_ARTWORK_INCLUDE,
+        }),
+        this.prisma.artwork.count({ where }),
+      ]),
+    );
+  }
+
+  // The edit page's single work. Someone else's id is a 404, like a missing one.
+  async findOneOwn(id: string, userId: string) {
+    const profile = await this.artistProfiles.getOwnOrThrow(userId);
+    const artwork = await this.prisma.artwork.findFirst({
+      where: { id, artistProfileId: profile.id },
+      include: OWN_ARTWORK_INCLUDE,
     });
+    if (!artwork) throw new NotFoundException('Artwork not found');
+    return artwork;
   }
 
   // Per-artwork view counts for the artist's own portfolio, plus (when an
