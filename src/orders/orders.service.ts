@@ -27,6 +27,12 @@ import { chargedAmount } from '../revenue/charged-amount';
 import { fromRevenueSnapshot } from '../revenue/revenue-split';
 import { BankAccountsService } from '../bank-accounts/bank-accounts.service';
 import type { ShipOrderDto } from './dto/ship-order.dto';
+import type { OrdersQueryDto } from './dto/orders-query.dto';
+import {
+  containsSearch,
+  paginate,
+  type ContainsFilter,
+} from '../common/pagination/paginate';
 
 /** The artist's share: price − platform commission (whole price on rows without a snapshot). */
 function artistShare(order: {
@@ -95,6 +101,35 @@ function isPendingTransfer(order: OrderRow): boolean {
 
 type OrderRow = Prisma.OfferGetPayload<{ include: typeof ORDER_INCLUDE }>;
 
+/** What the order tables show, so it can be searched for. */
+function searchFields(c: ContainsFilter): Prisma.OfferWhereInput[] {
+  return [
+    { artwork: { title: c } },
+    { artwork: { artistDisplayName: c } },
+    { artwork: { artistProfile: { displayName: c } } },
+    { shipment: { trackingNumber: c } },
+    { transaction: { paymentReference: c } },
+  ];
+}
+
+/** Seller tables also show the buyer: account, delivery contact and city. */
+function sellerSearchFields(c: ContainsFilter): Prisma.OfferWhereInput[] {
+  const address = (field: string): Prisma.OfferWhereInput => ({
+    shippingAddress: {
+      path: [field],
+      string_contains: c.contains,
+      mode: c.mode,
+    },
+  });
+  return [
+    ...searchFields(c),
+    { buyer: { email: c } },
+    { buyer: { name: c } },
+    address('contactName'),
+    address('city'),
+  ];
+}
+
 /**
  * Orders = paid offers (in practice "Hemen Al" purchases): the buyer's
  * "Siparişlerim", the artist's "Satışlarım", the gallery's "Satışlar", and the
@@ -123,30 +158,34 @@ export class OrdersService {
   ) {}
 
   /** The buyer's orders — every purchase that took money, refunded ones included. */
-  async listMine(buyerId: string) {
-    const rows = await this.prisma.offer.findMany({
-      where: {
+  async listMine(buyerId: string, query: OrdersQueryDto) {
+    return this.pageOrders(
+      {
         buyerId,
         // Money taken (refunded included), or a transfer still to be sent.
         transaction: {
           OR: [{ status: { in: BUYER_ORDER_TX_STATUSES } }, PENDING_TRANSFER],
         },
+        ...containsSearch(query.search, searchFields),
       },
-      include: ORDER_INCLUDE,
-      orderBy: { createdAt: 'desc' },
-    });
-    return rows.map((row) => this.toView(row, 'buyer'));
+      query,
+      'buyer',
+    );
   }
 
   /** The artist's sales — with what they need to ship (buyer contact, address). */
-  async listSales(userId: string) {
-    return this.listForSeller({ artwork: { artistProfile: { userId } } });
+  async listSales(userId: string, query: OrdersQueryDto) {
+    return this.listForSeller(
+      { artwork: { artistProfile: { userId } } },
+      query,
+    );
   }
 
   /** Every sale of the gallery's artists, and the transfers it should watch for. */
-  async listOrganization(organizationId: string) {
+  async listOrganization(organizationId: string, query: OrdersQueryDto) {
     return this.listForSeller(
       { artwork: { artistProfile: { user: { organizationId } } } },
+      query,
       { includePendingTransfers: true },
     );
   }
@@ -509,22 +548,44 @@ export class OrdersService {
 
   private async listForSeller(
     where: Prisma.OfferWhereInput,
+    query: OrdersQueryDto,
     { includePendingTransfers = false } = {},
   ) {
     // heldAt: the payment was confirmed at some point — excludes a late
     // payment that was refunded automatically (never a sale to ship).
     const paid: Prisma.TransactionWhereInput = { heldAt: { not: null } };
-    const rows = await this.prisma.offer.findMany({
-      where: {
+    return this.pageOrders(
+      {
         ...where,
         transaction: includePendingTransfers
           ? { OR: [paid, PENDING_TRANSFER] }
           : paid,
+        ...containsSearch(query.search, sellerSearchFields),
       },
-      include: ORDER_INCLUDE,
-      orderBy: { createdAt: 'desc' },
-    });
-    return rows.map((row) => this.toView(row, 'seller'));
+      query,
+      'seller',
+    );
+  }
+
+  /** One page of an order list, newest first. */
+  private async pageOrders(
+    where: Prisma.OfferWhereInput,
+    query: OrdersQueryDto,
+    side: 'buyer' | 'seller',
+  ) {
+    const page = await paginate(query, (args) =>
+      this.prisma.$transaction([
+        this.prisma.offer.findMany({
+          where,
+          include: ORDER_INCLUDE,
+          // id: a stable order between pages when two share a timestamp.
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          ...args,
+        }),
+        this.prisma.offer.count({ where }),
+      ]),
+    );
+    return { ...page, items: page.items.map((row) => this.toView(row, side)) };
   }
 
   private async getOrder(orderId: string): Promise<OrderRow> {

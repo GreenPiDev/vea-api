@@ -6,12 +6,14 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import { OrdersService } from './orders.service';
 import { ShipOrderDto } from './dto/ship-order.dto';
 import { PayArtistDto } from './dto/pay-artist.dto';
+import { OrdersQueryDto } from './dto/orders-query.dto';
 import { CARRIERS } from './carriers';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -36,25 +38,28 @@ export class OrdersController {
 
   @Get('mine')
   @Roles(...BUYER_ROLES)
-  listMine(@CurrentUser() user: JwtPayload) {
-    return this.orders.listMine(user.sub);
+  listMine(@CurrentUser() user: JwtPayload, @Query() query: OrdersQueryDto) {
+    return this.orders.listMine(user.sub, query);
   }
 
   @Get('sales')
   @Roles(UserRole.SELLER)
-  listSales(@CurrentUser() user: JwtPayload) {
-    return this.orders.listSales(user.sub);
+  listSales(@CurrentUser() user: JwtPayload, @Query() query: OrdersQueryDto) {
+    return this.orders.listSales(user.sub, query);
   }
 
   @Get('organization')
   @Roles(UserRole.GALLERY_ADMIN)
-  listOrganization(@CurrentUser() user: JwtPayload) {
+  listOrganization(
+    @CurrentUser() user: JwtPayload,
+    @Query() query: OrdersQueryDto,
+  ) {
     if (!user.organizationId) {
       throw new ForbiddenException(
         'This admin is not assigned to an organization',
       );
     }
-    return this.orders.listOrganization(user.organizationId);
+    return this.orders.listOrganization(user.organizationId, query);
   }
 
   // Detail page: buyer view or seller view, whichever side the caller is on.

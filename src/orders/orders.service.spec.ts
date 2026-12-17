@@ -36,6 +36,7 @@ const otherAdmin = actor('user-admin-2', UserRole.GALLERY_ADMIN, 'org-2');
 const stranger = actor('user-x', UserRole.VISITOR);
 
 const shippedAt = new Date('2026-12-01T10:00:00Z');
+const firstPage = { page: 1, pageSize: 20 };
 
 const order = (overrides: Record<string, unknown> = {}) => ({
   id: 'order-1',
@@ -112,6 +113,7 @@ describe('OrdersService', () => {
     prisma = {
       offer: {
         findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
         findUnique: jest.fn().mockResolvedValue(order()),
         findUniqueOrThrow: jest
           .fn()
@@ -131,7 +133,12 @@ describe('OrdersService', () => {
       artistPayout: { create: jest.fn().mockResolvedValue({}) },
       user: { findMany: jest.fn().mockResolvedValue([{ id: 'user-admin' }]) },
       $queryRaw: jest.fn().mockResolvedValue(undefined),
-      $transaction: jest.fn((fn: (tx: unknown) => unknown) => fn(prisma)),
+      // Both forms: interactive (callback) and batch (array of queries).
+      $transaction: jest.fn((arg: unknown) =>
+        Array.isArray(arg)
+          ? Promise.all(arg)
+          : (arg as (tx: unknown) => unknown)(prisma),
+      ),
     };
     payments = { refundPayment: jest.fn().mockResolvedValue(undefined) };
     notifications = { createForMany: jest.fn().mockResolvedValue(undefined) };
@@ -159,7 +166,7 @@ describe('OrdersService', () => {
   describe('lists', () => {
     it('buyer: every purchase that took money, without seller-only fields', async () => {
       prisma.offer.findMany.mockResolvedValue([shipped()]);
-      const [view] = await service.listMine(buyerId);
+      const [view] = (await service.listMine(buyerId, firstPage)).items;
 
       expect(prisma.offer.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -189,7 +196,7 @@ describe('OrdersService', () => {
 
     it('artist: own sales that were really paid, with who/where to ship', async () => {
       prisma.offer.findMany.mockResolvedValue([order()]);
-      const [view] = await service.listSales(artistId);
+      const [view] = (await service.listSales(artistId, firstPage)).items;
 
       expect(prisma.offer.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -209,7 +216,7 @@ describe('OrdersService', () => {
     });
 
     it('gallery: every sale of its artists, and the transfers to watch for', async () => {
-      await service.listOrganization(orgId);
+      await service.listOrganization(orgId, firstPage);
       expect(prisma.offer.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
@@ -225,9 +232,42 @@ describe('OrdersService', () => {
       );
     });
 
+    it('pages newest first and returns the total', async () => {
+      prisma.offer.count.mockResolvedValue(45);
+      const result = await service.listSales(artistId, {
+        page: 3,
+        pageSize: 20,
+      });
+      expect(result).toMatchObject({ total: 45, page: 3, pageSize: 20 });
+      expect(prisma.offer.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          skip: 40,
+          take: 20,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        }),
+      );
+    });
+
+    it('search: the seller can find the buyer, the buyer side cannot', async () => {
+      const buyerFilter = { buyer: { email: expect.anything() as unknown } };
+      const searched = () =>
+        (
+          prisma.offer.findMany.mock.lastCall as [{ where: { OR: unknown[] } }]
+        )[0].where.OR;
+
+      await service.listSales(artistId, { ...firstPage, search: 'ada' });
+      expect(searched()).toContainEqual(buyerFilter);
+
+      await service.listMine(buyerId, { ...firstPage, search: 'ada' });
+      expect(searched()).not.toContainEqual(buyerFilter);
+      expect(searched()).toContainEqual({
+        artwork: { title: { contains: 'ada', mode: 'insensitive' } },
+      });
+    });
+
     it('seller view carries the artist share and where to pay it', async () => {
       prisma.offer.findMany.mockResolvedValue([order()]);
-      const [view] = await service.listSales(artistId);
+      const [view] = (await service.listSales(artistId, firstPage)).items;
       expect(view).toMatchObject({
         paymentMethod: 'CARD',
         artistShare: 1_275_000n,
