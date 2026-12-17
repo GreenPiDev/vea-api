@@ -14,6 +14,7 @@ import { slugify } from '../common/slugify';
 import { CreateArtworkDto } from './dto/create-artwork.dto';
 import { UpdateArtworkDto } from './dto/update-artwork.dto';
 import { OWNER_SETTABLE_STATUSES } from './dto/set-artwork-status.dto';
+import { SOLD_FOR_DISPLAY_OFFER_WHERE } from '../offers/offer-rules';
 
 const PUBLIC_STATUSES: ArtworkStatus[] = ['LISTED', 'IN_EXHIBITION'];
 const DEFAULT_PAGE_SIZE = 50;
@@ -214,7 +215,7 @@ export class ArtworksService {
         // Offer.status state machine. Surfacing it here as a plain boolean
         // lets the public artwork view show "sold" and lets OffersService
         // block further offers, without leaking any offer/buyer detail.
-        offers: { where: { artistDecision: 'APPROVED' }, select: { id: true } },
+        offers: { where: SOLD_FOR_DISPLAY_OFFER_WHERE, select: { id: true } },
       },
     });
     if (!artwork || !PUBLIC_STATUSES.includes(artwork.status)) {

@@ -15,6 +15,23 @@ export const NOTIFICATION_TYPES = {
   ArtworkRemovalRequested: 'ARTWORK_REMOVAL_REQUESTED',
   ArtworkRemovalDecided: 'ARTWORK_REMOVAL_DECIDED',
   ArtworkFavorited: 'ARTWORK_FAVORITED',
+  // Direct purchase ("Hemen Al") confirmed: the buyer gets PURCHASE_COMPLETED,
+  // the artist and the org's admins ARTWORK_PURCHASED (no buyer identity).
+  PurchaseCompleted: 'PURCHASE_COMPLETED',
+  ArtworkPurchased: 'ARTWORK_PURCHASED',
+  // Orders (src/orders/): buyer + artist + org admins (not the one who
+  // entered it) — shipped (or tracking corrected); buyer — refunded; artist + org admins — delivered
+  // (payload.auto: confirmed by the sweep).
+  OrderShipped: 'ORDER_SHIPPED',
+  OrderDelivered: 'ORDER_DELIVERED',
+  OrderRefunded: 'ORDER_REFUNDED',
+  // Bank transfer (src/checkout/): org admins — a buyer chose it, check the
+  // account for payload.reference; buyer + org admins — the reservation ended
+  // without the money (payload.reason: 'expired' | 'buyer' | 'gallery').
+  TransferAwaited: 'TRANSFER_AWAITED',
+  TransferCancelled: 'TRANSFER_CANCELLED',
+  // Artist — the gallery sent their share of a completed sale (src/orders/).
+  ArtistPaid: 'ARTIST_PAID',
 } as const;
 
 export type NotificationType =

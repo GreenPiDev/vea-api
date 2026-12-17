@@ -83,6 +83,28 @@ class EnvironmentVariables {
   @IsOptional()
   FILES_RATE_LIMIT_MAX: number = 600;
 
+  // iyzico (src/payments/). Both keys unset = direct purchase disabled
+  // ("Hemen Al" reports unavailable), everything else keeps working.
+  @IsString()
+  @IsOptional()
+  IYZICO_API_KEY?: string;
+
+  @IsString()
+  @IsOptional()
+  IYZICO_SECRET_KEY?: string;
+
+  // Defaults to the sandbox so a missing setting can never charge real
+  // cards; production sets https://api.iyzipay.com explicitly.
+  @IsString()
+  @IsOptional()
+  IYZICO_BASE_URL: string = 'https://sandbox-api.iyzipay.com';
+
+  // The web app's public base URL — the payment callback redirects the
+  // buyer's browser back to `${FRONTEND_URL}/payment/result`.
+  @IsString()
+  @IsOptional()
+  FRONTEND_URL: string = 'http://localhost:5173';
+
   // Max size of the pg.Pool the Prisma driver adapter wraps, see prisma.service.ts.
   @IsNumber()
   @Min(1)

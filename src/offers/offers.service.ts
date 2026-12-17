@@ -7,41 +7,24 @@ import {
 } from '@nestjs/common';
 import { ArtistDecision, OfferStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
-import { PaymentService } from '../payments/payment.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NOTIFICATION_TYPES } from '../notifications/notification-types';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { ExhibitionGateway } from '../realtime/exhibition.gateway';
 import { CreateOfferDto } from './dto/create-offer.dto';
-import { calculateCommission, minimumOfferAmount } from './commission';
+import { minimumOfferAmount } from './commission';
+import {
+  ALLOWED_TRANSITIONS,
+  BID_WHERE,
+  RESERVING_STATUSES,
+  SOLD_FOR_DISPLAY_OFFER_WHERE,
+} from './offer-rules';
 import { toSafeNumber } from '../common/bigint-json';
-
-// Forward-only, matching the flow from the meeting notes:
-// Teklif -> Kabul -> Ödeme/bloke -> Teslimat -> Blokenin kaldırılması.
-const ALLOWED_TRANSITIONS: Record<OfferStatus, OfferStatus[]> = {
-  PENDING: ['ACCEPTED', 'REJECTED', 'CANCELLED'],
-  ACCEPTED: ['PAYMENT_HELD'],
-  PAYMENT_HELD: ['DELIVERED'],
-  DELIVERED: ['RELEASED'],
-  REJECTED: [],
-  CANCELLED: [],
-  RELEASED: [],
-};
-
-// An offer on this artwork has moved past open negotiation — no new offers,
-// and no other PENDING offer on the same artwork can still be accepted.
-const RESERVING_STATUSES: OfferStatus[] = [
-  'ACCEPTED',
-  'PAYMENT_HELD',
-  'DELIVERED',
-  'RELEASED',
-];
 
 @Injectable()
 export class OffersService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly payments: PaymentService,
     private readonly notifications: NotificationsService,
     private readonly organizations: OrganizationsService,
     private readonly exhibitionRealtime: ExhibitionGateway,
@@ -71,12 +54,11 @@ export class OffersService {
     }
 
     // artistDecision is informal and separate from the real status machine
-    // above (see Offer.artistDecision's comment), but once the artist has
-    // recorded APPROVED on some offer for this artwork, product intent is
-    // that it's sold in practice — no further offers should be possible,
-    // even though the real Offer/Artwork.status transitions haven't run.
+    // (see Offer.artistDecision's comment), but once the artist has recorded
+    // APPROVED on some offer for this artwork — or it was bought outright —
+    // product intent is that it's sold in practice: no further offers.
     const approvedDecision = await this.prisma.offer.findFirst({
-      where: { artworkId, artistDecision: 'APPROVED' },
+      where: { artworkId, ...SOLD_FOR_DISPLAY_OFFER_WHERE },
     });
     if (approvedDecision) {
       throw new ConflictException('This artwork has already been sold');
@@ -155,7 +137,7 @@ export class OffersService {
 
   findMineAsBuyer(userId: string) {
     return this.prisma.offer.findMany({
-      where: { buyerId: userId },
+      where: { buyerId: userId, ...BID_WHERE },
       include: { artwork: true },
       orderBy: { createdAt: 'desc' },
     });
@@ -163,7 +145,7 @@ export class OffersService {
 
   findMineAsSeller(userId: string) {
     return this.prisma.offer.findMany({
-      where: { artwork: { artistProfile: { userId } } },
+      where: { artwork: { artistProfile: { userId } }, ...BID_WHERE },
       // exhibitionLinks so the UI can show which show the artwork is
       // currently hanging in, same "sergileniyor: X" info ArtworkList.tsx
       // already surfaces elsewhere. A link to a soft-deleted exhibition is
@@ -193,7 +175,10 @@ export class OffersService {
   // comment on why buyer identity is withheld from them).
   findByOrganization(organizationId: string) {
     return this.prisma.offer.findMany({
-      where: { artwork: { artistProfile: { user: { organizationId } } } },
+      where: {
+        artwork: { artistProfile: { user: { organizationId } } },
+        ...BID_WHERE,
+      },
       include: {
         artwork: {
           include: {
@@ -274,7 +259,10 @@ export class OffersService {
       // it" — don't leak which case it is to an unrelated caller.
       throw new NotFoundException('Offer not found');
     }
-    return offer;
+    // The revenue split (Agora / Green Pi shares) is the gallery's business:
+    // never sent to the buyer or the artist — gallery admins read it on the
+    // order page (GET /orders/:id) and in "Gelir Dağılımı".
+    return { ...offer, revenueSplit: undefined };
   }
 
   async reject(id: string, userId: string) {
@@ -297,7 +285,11 @@ export class OffersService {
         'The artist has already decided on this offer',
       );
     }
-    this.assertTransition(offer.status, 'CANCELLED');
+    // Only an open bid is the buyer's to withdraw. ACCEPTED -> CANCELLED
+    // exists for checkout (failed payment / expired reservation) only.
+    if (offer.status !== 'PENDING') {
+      throw new ConflictException('This offer is no longer pending');
+    }
     const cancelled = await this.prisma.offer.update({
       where: { id },
       data: { status: 'CANCELLED', respondedAt: new Date() },
@@ -378,74 +370,6 @@ export class OffersService {
 
       return accepted;
     });
-  }
-
-  async pay(id: string, userId: string) {
-    const offer = await this.assertBuyer(id, userId);
-    this.assertTransition(offer.status, 'PAYMENT_HELD');
-
-    const { commissionAmount, commissionTaxAmount } = calculateCommission(
-      offer.amount,
-    );
-    const held = await this.payments.holdFunds(
-      offer.id,
-      offer.amount,
-      offer.currency,
-    );
-
-    return this.prisma.$transaction(async (tx) => {
-      await tx.transaction.create({
-        data: {
-          offerId: offer.id,
-          provider: held.provider,
-          providerRef: held.providerRef,
-          status: 'HELD',
-          heldAt: new Date(),
-        },
-      });
-      return tx.offer.update({
-        where: { id },
-        data: { status: 'PAYMENT_HELD', commissionAmount, commissionTaxAmount },
-      });
-    });
-  }
-
-  async markDelivered(id: string, userId: string) {
-    const offer = await this.assertSeller(id, userId);
-    this.assertTransition(offer.status, 'DELIVERED');
-    return this.prisma.offer.update({
-      where: { id },
-      data: { status: 'DELIVERED' },
-    });
-  }
-
-  async release(id: string, userId: string) {
-    const offer = await this.assertSeller(id, userId);
-    this.assertTransition(offer.status, 'RELEASED');
-
-    const transaction = await this.prisma.transaction.findUnique({
-      where: { offerId: id },
-    });
-    if (!transaction)
-      throw new ConflictException('No held transaction found for this offer');
-    if (transaction.providerRef) {
-      await this.payments.releaseFunds(transaction.providerRef);
-    }
-
-    const released = await this.prisma.$transaction(async (tx) => {
-      await tx.transaction.update({
-        where: { offerId: id },
-        data: { status: 'RELEASED', releasedAt: new Date() },
-      });
-      await tx.artwork.update({
-        where: { id: offer.artworkId },
-        data: { status: 'SOLD' },
-      });
-      return tx.offer.update({ where: { id }, data: { status: 'RELEASED' } });
-    });
-    // After the commit, so no visitor is told "sold" for a rolled-back sale.
-    await this.exhibitionRealtime.broadcastArtworkSold(offer.artworkId);
-    return released;
   }
 
   private assertTransition(current: OfferStatus, next: OfferStatus) {

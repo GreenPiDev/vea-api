@@ -54,14 +54,32 @@ enum OfferStatus {
   ACCEPTED
   REJECTED
   PAYMENT_HELD
+  SHIPPED
   DELIVERED
   RELEASED
   CANCELLED
 }
 
+// How an order reached delivery: the buyer pressed "Teslim aldım", or the
+// sweep closed it DELIVERY_AUTO_CONFIRM_DAYS after shipping (src/orders/).
+enum DeliveryConfirmation {
+  BUYER
+  AUTO
+}
+
 enum ArtistDecision {
   APPROVED
   REJECTED
+}
+
+// OFFER: a negotiated bid (PENDING until someone acts on it).
+// BUY_NOW: "Hemen Al" — created already ACCEPTED at the list price, as the
+// buyer's reservation while they pay on the provider's checkout page; it
+// becomes PAYMENT_HELD when the payment is confirmed server-side, or
+// CANCELLED when the payment fails / the reservation runs out.
+enum OfferKind {
+  OFFER
+  BUY_NOW
 }
 
 enum RemovalRequestStatus {
@@ -106,6 +124,7 @@ model Organization {
   createdAt DateTime @default(now())
 
   admins              User[]
+  bankAccounts        BankAccount[]
   exhibitions         Exhibition[]
   exhibitionTemplates ExhibitionTemplate[]
   furnitureAssets     FurnitureAsset[]
@@ -131,6 +150,9 @@ model User {
   favoriteArtworks       FavoriteArtwork[]
   removalRequestsMade    ArtworkRemovalRequest[] @relation("RemovalRequestedBy")
   removalRequestsDecided ArtworkRemovalRequest[] @relation("RemovalDecidedBy")
+  shipmentsSent          Shipment[]
+  payoutsMade            ArtistPayout[]
+  revenueSettingsMade    RevenueSettings[]
 
   @@index([marketingSourceId])
   @@index([organizationId])
@@ -178,13 +200,17 @@ model VerificationCode {
 }
 
 model ArtistProfile {
-  id              String   @id @default(cuid())
-  userId          String   @unique
-  displayName     String
-  bio             String?
-  institutionName String?
-  verified        Boolean  @default(false)
-  createdAt       DateTime @default(now())
+  id                  String   @id @default(cuid())
+  userId              String   @unique
+  displayName         String
+  bio                 String?
+  institutionName     String?
+  verified            Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  /// Where the gallery sends the artist's share of a sale (src/orders/
+  /// payouts). Entered by the artist; null = not given yet.
+  payoutAccountHolder String?
+  payoutIban          String?
 
   user        User         @relation(fields: [userId], references: [id])
   artworks    Artwork[]
@@ -213,6 +239,8 @@ model Artwork {
   priceAmount        BigInt
   /// Artist-set cap (0-100, whole percent) on how far a buyer's offer may undercut priceAmount — null means no floor, any offer amount is accepted. Enforced in OffersService.create (minimum = priceAmount * (1 - maxDiscountPercent/100), rounded up) so it can't be bypassed by calling the API directly, not just a frontend UI hint.
   maxDiscountPercent Int?
+  /// Most business days (Mon–Fri, Turkey time) the seller takes to hand a sold work to the carrier, counted from the confirmed payment. Shown on the artwork card; copied onto the order (Offer.shippingDays) when it is bought, so a later edit never moves an existing order's deadline.
+  shippingDays       Int                    @default(3)
   currency           String
   imageUrl           String
   model3dUrl         String?
@@ -230,7 +258,7 @@ model Artwork {
   // modeled as a list since Prisma requires an array on the "one" side of
   // an optional-to-one relation without a unique constraint on the FK.
   coverOfExhibitions Exhibition[]            @relation("ExhibitionCoverArtwork")
-  removalRequests ArtworkRemovalRequest[]
+  removalRequests    ArtworkRemovalRequest[]
   favorites          FavoriteArtwork[]
 
   @@index([artistProfileId])
@@ -373,12 +401,12 @@ model FurnitureAsset {
   // upload time, never re-measured. `scale` is the only size knob exposed
   // to curators afterward (uniform multiplier, keeps width/depth/height
   // proportional — see vea-frontend's furniture.ts's toFurnitureDef).
-  nativeWidth Float
-  nativeDepth Float
-  scale       Float    @default(1)
+  nativeWidth    Float
+  nativeDepth    Float
+  scale          Float    @default(1)
   // Whether this model is a seat a visitor can sit in — see vea-frontend's seating.ts
-  isSeating Boolean  @default(false)
-  createdAt DateTime @default(now())
+  isSeating      Boolean  @default(false)
+  createdAt      DateTime @default(now())
 
   organization Organization? @relation(fields: [organizationId], references: [id])
 
@@ -421,25 +449,61 @@ model Offer {
   // offer on the same artwork while this one was still undecided — the UI
   // shows "buyer updated" instead of a plain cancel. Null on every other offer.
   supersededAt        DateTime?
+  kind                OfferKind       @default(OFFER)
+  /// BUY_NOW only: the reservation is released (offer CANCELLED) after
+  /// this unless the payment is confirmed — see checkout-expiry.
+  paymentDeadline     DateTime?
+  /// Delivery address snapshot taken when the buyer started paying
+  /// ({ contactName, phone, address, city, country, zipCode? }). The
+  /// identity number iyzico requires is passed through, never stored.
+  shippingAddress     Json?
+  /// Purchases: added to `amount` for the buyer — their share of the card
+  /// provider's fee (0 for bank transfers). The buyer is charged
+  /// amount + buyerFeeAmount. Null on bids and older orders.
+  buyerFeeAmount      BigInt?
+  /// Purchases: how the sale's money is shared out, with the rates that
+  /// applied when it was bought (src/revenue/revenue-split.ts
+  /// RevenueSnapshot). `commissionAmount` = the pool (amount − artist share).
+  revenueSplit        Json?
+  /// Purchases: the artwork's shippingDays when it was bought. The seller's
+  /// ship-by deadline = Transaction.heldAt + this many business days
+  /// (orders/order-format.ts shipByDeadline). Null on bids.
+  shippingDays        Int?
 
-  artwork     Artwork      @relation(fields: [artworkId], references: [id])
-  buyer       User         @relation(fields: [buyerId], references: [id])
+  artwork     Artwork       @relation(fields: [artworkId], references: [id])
+  buyer       User          @relation(fields: [buyerId], references: [id])
   transaction Transaction?
+  shipment    Shipment?
+  payout      ArtistPayout?
 
   @@index([artworkId])
   @@index([buyerId])
   @@index([status])
+  @@index([kind, status, paymentDeadline])
 }
 
 model Transaction {
-  id          String            @id @default(cuid())
-  offerId     String            @unique
-  provider    String
-  providerRef String?
-  status      TransactionStatus @default(PENDING)
-  heldAt      DateTime?
-  releasedAt  DateTime?
-  createdAt   DateTime          @default(now())
+  id               String            @id @default(cuid())
+  offerId          String            @unique
+  provider         String
+  /// Provider's payment id (iyzico paymentId) — used for refunds.
+  providerRef      String?
+  /// Provider's per-item id (iyzico paymentTransactionId) — the marketplace
+  /// approval that pays the seller out, and item-level refunds, use this.
+  providerItemRef  String?
+  /// Provider's checkout session token (iyzico CF token) — the callback
+  /// only carries this, so the payment is looked up by it.
+  checkoutToken    String?           @unique
+  /// Bank transfer only: the code the buyer writes in the transfer's
+  /// description (e.g. VEA-7K3Q9P), so the gallery can match the money.
+  paymentReference String?           @unique
+  status           TransactionStatus @default(PENDING)
+  /// Why a FAILED/REFUNDED transaction ended that way (provider error
+  /// message, "expired", "late payment refunded", …) — for support.
+  failureReason    String?
+  heldAt           DateTime?
+  releasedAt       DateTime?
+  createdAt        DateTime          @default(now())
 
   offer Offer @relation(fields: [offerId], references: [id])
 }
@@ -484,4 +548,84 @@ model ArtworkRemovalRequest {
 
   @@index([exhibitionId, status])
   @@index([artworkId, status])
+}
+
+/// Delivery of a paid order (src/orders/). One per order; the carrier and
+/// tracking number can be corrected until delivery. `carrier` is a code from
+/// the app-level allow-list in src/orders/carriers.ts (no migration to add a
+/// carrier), like currencies.
+model Shipment {
+  id                   String                @id @default(cuid())
+  offerId              String                @unique
+  carrier              String
+  trackingNumber       String
+  shippedAt            DateTime              @default(now())
+  /// The artist or gallery admin who entered it.
+  shippedById          String
+  updatedAt            DateTime              @updatedAt
+  deliveredAt          DateTime?
+  deliveryConfirmation DeliveryConfirmation?
+
+  offer     Offer @relation(fields: [offerId], references: [id])
+  shippedBy User  @relation(fields: [shippedById], references: [id])
+
+  @@index([shippedAt])
+}
+
+/// The gallery's bank account for one currency — shown to a buyer paying by
+/// bank transfer for an artwork priced in that currency (src/bank-accounts/).
+model BankAccount {
+  id             String   @id @default(cuid())
+  organizationId String
+  currency       String
+  bankName       String
+  accountHolder  String
+  iban           String
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([organizationId, currency])
+}
+
+/// The artist's share of a completed sale, sent by the gallery (amount −
+/// commission). Recorded by a gallery admin once paid; the IBAN is a
+/// snapshot of where it went.
+model ArtistPayout {
+  id            String   @id @default(cuid())
+  offerId       String   @unique
+  /// Minor units, the sale's currency.
+  amount        BigInt
+  currency      String
+  iban          String?
+  accountHolder String?
+  note          String?
+  paidAt        DateTime @default(now())
+  paidById      String
+
+  offer  Offer @relation(fields: [offerId], references: [id])
+  paidBy User  @relation(fields: [paidById], references: [id])
+}
+
+/// The revenue-sharing rates (src/revenue/). Never edited in place: every
+/// change in the panel adds a row, the newest one applies to new sales, and
+/// each order keeps a snapshot of the rates it was sold at. One global set —
+/// the platform has one gallery.
+model RevenueSettings {
+  id               String   @id @default(cuid())
+  /// Basis points: 8000 = 80 %.
+  artistShareBps   Int
+  cardFeeBps       Int
+  /// { "TRY": "25", ... } — the card provider's fixed fee per transaction,
+  /// minor units as strings, per currency.
+  cardFixedFees    Json
+  buyerFeeShareBps Int
+  agoraShareBps    Int
+  greenPiTaxBps    Int
+  createdAt        DateTime @default(now())
+  createdById      String?
+
+  createdBy User? @relation(fields: [createdById], references: [id])
+
+  @@index([createdAt])
 }

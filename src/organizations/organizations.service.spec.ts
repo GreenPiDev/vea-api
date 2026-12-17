@@ -226,6 +226,8 @@ describe('OrganizationsService — SUPERADMIN organization detail', () => {
       await service.listOffersForOverview(orgId, { ...page });
       expect(whereOf(prisma.offer.findMany)).toEqual({
         artwork: { artistProfile: { user: { organizationId: orgId } } },
+        // Bids only — direct purchases are orders (src/orders/).
+        kind: 'OFFER',
       });
     });
 
@@ -241,6 +243,7 @@ describe('OrganizationsService — SUPERADMIN organization detail', () => {
       const where = whereOf(prisma.offer.findMany);
       expect(where).toEqual({
         artwork: { artistProfile: { user: { organizationId: orgId } } },
+        kind: 'OFFER',
         status: 'PENDING',
         artistDecision: 'APPROVED',
         OR: [

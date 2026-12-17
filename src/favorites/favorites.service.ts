@@ -7,6 +7,7 @@ import { ArtworkStatus, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { NOTIFICATION_TYPES } from '../notifications/notification-types';
+import { SOLD_FOR_DISPLAY_OFFER_WHERE } from '../offers/offer-rules';
 
 // SOLD stays favoritable/visible (shown with a "sold" label); DRAFT/ARCHIVED
 // artworks are not publicly visible at all.
@@ -98,7 +99,7 @@ export class FavoritesService {
             // offer" signal as ArtworksService.findOneForView) — drives the
             // "sold" red dot without leaking any offer/buyer detail.
             offers: {
-              where: { artistDecision: 'APPROVED' },
+              where: SOLD_FOR_DISPLAY_OFFER_WHERE,
               select: { id: true },
               take: 1,
             },

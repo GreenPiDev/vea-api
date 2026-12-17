@@ -6,7 +6,6 @@ import {
 } from '@nestjs/common';
 import { OffersService } from './offers.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { PaymentService } from '../payments/payment.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { UsersService } from '../users/users.service';
@@ -73,13 +72,6 @@ describe('OffersService', () => {
     $queryRaw: jest.Mock;
     $transaction: jest.Mock;
   };
-  let payments: {
-    holdFunds: jest.Mock<
-      Promise<{ provider: string; providerRef: string }>,
-      [string, number, string]
-    >;
-    releaseFunds: jest.Mock<Promise<void>, [string]>;
-  };
   let notifications: {
     create: jest.Mock<Promise<unknown>, [string, string, object]>;
     createForMany: jest.Mock<Promise<unknown>, [string[], string, object]>;
@@ -126,17 +118,6 @@ describe('OffersService', () => {
         return Promise.resolve(arg);
       }),
     };
-    payments = {
-      holdFunds: jest
-        .fn<
-          Promise<{ provider: string; providerRef: string }>,
-          [string, number, string]
-        >()
-        .mockResolvedValue({ provider: 'stub', providerRef: 'stub_offer-1' }),
-      releaseFunds: jest
-        .fn<Promise<void>, [string]>()
-        .mockResolvedValue(undefined),
-    };
     notifications = {
       create: jest
         .fn<Promise<unknown>, [string, string, object]>()
@@ -156,7 +137,6 @@ describe('OffersService', () => {
     };
     service = new OffersService(
       prisma as unknown as PrismaService,
-      payments as unknown as PaymentService,
       notifications as unknown as NotificationsService,
       organizations,
       exhibitionRealtime as unknown as ExhibitionGateway,
@@ -199,7 +179,7 @@ describe('OffersService', () => {
       );
     });
 
-    it('replaces the buyer\'s own undecided offer: cancels it as superseded and notifies OFFER_UPDATED', async () => {
+    it("replaces the buyer's own undecided offer: cancels it as superseded and notifies OFFER_UPDATED", async () => {
       prisma.artwork.findUnique.mockResolvedValueOnce(artwork('LISTED'));
       prisma.offer.findMany.mockResolvedValueOnce([
         { id: 'old-1', amount: 40_000n },
@@ -402,93 +382,6 @@ describe('OffersService', () => {
     });
   });
 
-  describe('pay', () => {
-    it('holds funds, snapshots commission, and records a HELD transaction', async () => {
-      prisma.offer.findUniqueOrThrow.mockResolvedValueOnce(
-        offerWithStatus('ACCEPTED'),
-      );
-
-      await service.pay('offer-1', buyerId);
-
-      expect(payments.holdFunds).toHaveBeenCalledWith(
-        'offer-1',
-        100_000n,
-        'TRY',
-      );
-      expect(prisma.transaction.create).toHaveBeenCalledWith({
-        data: {
-          offerId: 'offer-1',
-          provider: 'stub',
-          providerRef: 'stub_offer-1',
-          status: 'HELD',
-          heldAt: expect.any(Date) as Date,
-        },
-      });
-      expect(prisma.offer.update).toHaveBeenCalledWith({
-        where: { id: 'offer-1' },
-        data: {
-          status: 'PAYMENT_HELD',
-          commissionAmount: 15_000n,
-          commissionTaxAmount: 3_000n,
-        },
-      });
-    });
-
-    it('rejects a non-buyer', async () => {
-      prisma.offer.findUniqueOrThrow.mockResolvedValueOnce(
-        offerWithStatus('ACCEPTED'),
-      );
-      await expect(service.pay('offer-1', otherId)).rejects.toThrow(
-        ForbiddenException,
-      );
-    });
-
-    it('rejects paying an offer that is not ACCEPTED', async () => {
-      prisma.offer.findUniqueOrThrow.mockResolvedValueOnce(
-        offerWithStatus('PENDING'),
-      );
-      await expect(service.pay('offer-1', buyerId)).rejects.toThrow(
-        ConflictException,
-      );
-    });
-  });
-
-  describe('release', () => {
-    it('releases the transaction and marks the artwork SOLD', async () => {
-      prisma.offer.findUniqueOrThrow.mockResolvedValueOnce(
-        offerWithStatus('DELIVERED'),
-      );
-      prisma.transaction.findUnique.mockResolvedValueOnce({
-        offerId: 'offer-1',
-        providerRef: 'stub_offer-1',
-      });
-
-      await service.release('offer-1', sellerId);
-
-      expect(payments.releaseFunds).toHaveBeenCalledWith('stub_offer-1');
-      expect(prisma.artwork.update).toHaveBeenCalledWith({
-        where: { id: 'artwork-1' },
-        data: { status: 'SOLD' },
-      });
-      expect(prisma.offer.update).toHaveBeenCalledWith({
-        where: { id: 'offer-1' },
-        data: { status: 'RELEASED' },
-      });
-      expect(exhibitionRealtime.broadcastArtworkSold).toHaveBeenCalledWith(
-        'artwork-1',
-      );
-    });
-
-    it('rejects releasing an offer that has not been marked DELIVERED', async () => {
-      prisma.offer.findUniqueOrThrow.mockResolvedValueOnce(
-        offerWithStatus('PAYMENT_HELD'),
-      );
-      await expect(service.release('offer-1', sellerId)).rejects.toThrow(
-        ConflictException,
-      );
-    });
-  });
-
   describe('findOneForParticipant', () => {
     it('404s for someone who is neither buyer nor seller', async () => {
       prisma.offer.findUniqueOrThrow.mockResolvedValueOnce(
@@ -508,6 +401,17 @@ describe('OffersService', () => {
       ).resolves.toBeDefined();
     });
 
+    it('never sends the revenue split (Agora / Green Pi) to the buyer or the artist', async () => {
+      prisma.offer.findUniqueOrThrow.mockResolvedValueOnce({
+        ...offerWithStatus('PAYMENT_HELD'),
+        buyerFeeAmount: 2_205n,
+        revenueSplit: { version: 1, split: { agoraShare: '1' } },
+      });
+      const offer = await service.findOneForParticipant('offer-1', sellerId);
+      expect(offer.revenueSplit).toBeUndefined();
+      expect(offer.buyerFeeAmount).toBe(2_205n);
+    });
+
     it('allows the seller to view it', async () => {
       prisma.offer.findUniqueOrThrow.mockResolvedValueOnce(
         offerWithStatus('PENDING'),
@@ -519,6 +423,16 @@ describe('OffersService', () => {
   });
 
   describe('cancel', () => {
+    it('refuses to cancel an ACCEPTED offer (only checkout may, on a failed payment)', async () => {
+      prisma.offer.findUniqueOrThrow.mockResolvedValueOnce(
+        offerWithStatus('ACCEPTED', { artistDecision: null }),
+      );
+      await expect(service.cancel('offer-1', buyerId)).rejects.toThrow(
+        ConflictException,
+      );
+      expect(prisma.offer.update).not.toHaveBeenCalled();
+    });
+
     it('lets the buyer withdraw an undecided PENDING offer', async () => {
       prisma.offer.findUniqueOrThrow.mockResolvedValueOnce(
         offerWithStatus('PENDING', { artistDecision: null }),
@@ -646,12 +560,13 @@ describe('OffersService', () => {
   });
 
   describe('findByOrganization', () => {
-    it('queries offers scoped to the organization', async () => {
+    it('queries bids (not direct purchases) scoped to the organization', async () => {
       await service.findByOrganization(orgId);
       expect(prisma.offer.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: {
             artwork: { artistProfile: { user: { organizationId: orgId } } },
+            kind: 'OFFER',
           },
         }) as object,
       );

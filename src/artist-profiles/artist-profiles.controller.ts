@@ -3,6 +3,7 @@ import { UserRole } from '@prisma/client';
 import { ArtistProfilesService } from './artist-profiles.service';
 import { CreateArtistProfileDto } from './dto/create-artist-profile.dto';
 import { UpdateArtistProfileDto } from './dto/update-artist-profile.dto';
+import { UpdatePayoutAccountDto } from './dto/update-payout-account.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -35,5 +36,14 @@ export class ArtistProfilesController {
     @Body() dto: UpdateArtistProfileDto,
   ) {
     return this.artistProfiles.updateBio(user.sub, dto);
+  }
+
+  // The artist's own payout account (IBAN) for the gallery to pay their sales to.
+  @Patch('me/payout-account')
+  updatePayoutAccount(
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: UpdatePayoutAccountDto,
+  ) {
+    return this.artistProfiles.updatePayoutAccount(user.sub, dto);
   }
 }

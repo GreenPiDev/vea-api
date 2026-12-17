@@ -87,19 +87,4 @@ export class OffersController {
   cancel(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
     return this.offers.cancel(id, user.sub);
   }
-
-  @Patch('offers/:id/pay')
-  pay(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
-    return this.offers.pay(id, user.sub);
-  }
-
-  @Patch('offers/:id/mark-delivered')
-  markDelivered(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
-    return this.offers.markDelivered(id, user.sub);
-  }
-
-  @Patch('offers/:id/release')
-  release(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
-    return this.offers.release(id, user.sub);
-  }
 }

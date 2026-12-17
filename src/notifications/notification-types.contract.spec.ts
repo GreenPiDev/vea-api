@@ -21,6 +21,14 @@ describe('cross-repo contract', () => {
       ArtworkRemovalRequested: 'ARTWORK_REMOVAL_REQUESTED',
       ArtworkRemovalDecided: 'ARTWORK_REMOVAL_DECIDED',
       ArtworkFavorited: 'ARTWORK_FAVORITED',
+      PurchaseCompleted: 'PURCHASE_COMPLETED',
+      ArtworkPurchased: 'ARTWORK_PURCHASED',
+      OrderShipped: 'ORDER_SHIPPED',
+      OrderDelivered: 'ORDER_DELIVERED',
+      OrderRefunded: 'ORDER_REFUNDED',
+      TransferAwaited: 'TRANSFER_AWAITED',
+      TransferCancelled: 'TRANSFER_CANCELLED',
+      ArtistPaid: 'ARTIST_PAID',
     });
   });
 

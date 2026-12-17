@@ -6,6 +6,8 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateArtistProfileDto } from './dto/create-artist-profile.dto';
 import { UpdateArtistProfileDto } from './dto/update-artist-profile.dto';
+import { UpdatePayoutAccountDto } from './dto/update-payout-account.dto';
+import { normalizeIban } from '../common/iban';
 
 @Injectable()
 export class ArtistProfilesService {
@@ -48,6 +50,17 @@ export class ArtistProfilesService {
     return this.prisma.artistProfile.update({
       where: { userId },
       data: { bio: dto.bio },
+    });
+  }
+
+  async updatePayoutAccount(userId: string, dto: UpdatePayoutAccountDto) {
+    await this.getOwnOrThrow(userId);
+    return this.prisma.artistProfile.update({
+      where: { userId },
+      data: {
+        payoutAccountHolder: dto.accountHolder.trim(),
+        payoutIban: normalizeIban(dto.iban),
+      },
     });
   }
 }

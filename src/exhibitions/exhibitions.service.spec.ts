@@ -718,7 +718,11 @@ describe('ExhibitionsService', () => {
       await service.getStatsForOwner('exhibition-1', ownerOrgId);
       expect(prisma.offer.groupBy).toHaveBeenCalledWith({
         by: ['artworkId'],
-        where: { artworkId: { in: ['a1', 'a2'] }, supersededAt: null },
+        where: {
+          artworkId: { in: ['a1', 'a2'] },
+          supersededAt: null,
+          kind: 'OFFER',
+        },
         _count: { artworkId: true },
       });
     });
@@ -777,7 +781,7 @@ describe('ExhibitionsService', () => {
       ).resolves.toEqual({ count: 5, bidderCount: 2 });
       expect(prisma.offer.groupBy).toHaveBeenCalledWith({
         by: ['buyerId'],
-        where: { artworkId: 'artwork-1' },
+        where: { artworkId: 'artwork-1', kind: 'OFFER' },
       });
     });
 

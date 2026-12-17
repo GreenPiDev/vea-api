@@ -19,6 +19,10 @@ import {
 } from 'class-validator';
 import { SUPPORTED_CURRENCIES } from '../../common/currencies';
 import { MAX_DISCOUNT_PERCENT } from '../../common/discount';
+import {
+  MAX_SHIPPING_DAYS,
+  MIN_SHIPPING_DAYS,
+} from '../../common/shipping-days';
 import type { SupportedCurrency } from '../../common/currencies';
 
 export class CreateArtworkDto {
@@ -102,6 +106,15 @@ export class CreateArtworkDto {
     message: `maxDiscountPercent must not be greater than ${MAX_DISCOUNT_PERCENT}`,
   })
   maxDiscountPercent?: number;
+
+  // Most business days to hand the work to the carrier once paid. Optional
+  // here (older clients, e.g. the mobile app, don't send it): the column
+  // defaults to DEFAULT_SHIPPING_DAYS.
+  @IsOptional()
+  @IsInt()
+  @Min(MIN_SHIPPING_DAYS)
+  @Max(MAX_SHIPPING_DAYS)
+  shippingDays?: number;
 
   @IsIn(SUPPORTED_CURRENCIES)
   currency: SupportedCurrency;

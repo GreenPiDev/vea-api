@@ -16,6 +16,10 @@ import { ExhibitionsModule } from './exhibitions/exhibitions.module';
 import { ExhibitionTemplatesModule } from './exhibition-templates/exhibition-templates.module';
 import { FurnitureAssetsModule } from './furniture-assets/furniture-assets.module';
 import { OffersModule } from './offers/offers.module';
+import { CheckoutModule } from './checkout/checkout.module';
+import { OrdersModule } from './orders/orders.module';
+import { BankAccountsModule } from './bank-accounts/bank-accounts.module';
+import { RevenueModule } from './revenue/revenue.module';
 import { RealtimeModule } from './realtime/realtime.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { ArtworkRemovalRequestsModule } from './artwork-removal-requests/artwork-removal-requests.module';
@@ -47,6 +51,10 @@ import { FavoritesModule } from './favorites/favorites.module';
     ExhibitionTemplatesModule,
     FurnitureAssetsModule,
     OffersModule,
+    CheckoutModule,
+    OrdersModule,
+    BankAccountsModule,
+    RevenueModule,
     RealtimeModule,
     NotificationsModule,
     ArtworkRemovalRequestsModule,

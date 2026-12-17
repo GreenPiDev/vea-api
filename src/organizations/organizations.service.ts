@@ -10,6 +10,7 @@ import {
   OrgOffersQueryDto,
 } from './dto/org-overview-query.dto';
 import { containsSearch, paginate } from '../common/pagination/paginate';
+import { BID_WHERE } from '../offers/offer-rules';
 
 @Injectable()
 export class OrganizationsService {
@@ -399,6 +400,7 @@ export class OrganizationsService {
     await this.assertExists(organizationId);
     const where: Prisma.OfferWhereInput = {
       artwork: { artistProfile: { user: { organizationId } } },
+      ...BID_WHERE,
       ...(query.status && { status: query.status }),
       ...(query.decision && {
         artistDecision: query.decision === 'NONE' ? null : query.decision,

@@ -11,6 +11,7 @@ import { CreateExhibitionDto } from './dto/create-exhibition.dto';
 import { UpdateExhibitionDto } from './dto/update-exhibition.dto';
 import { AddArtworkToExhibitionDto } from './dto/add-artwork-to-exhibition.dto';
 import { UpdateExhibitionArtworkDto } from './dto/update-exhibition-artwork.dto';
+import { BID_WHERE, SOLD_FOR_DISPLAY_OFFER_WHERE } from '../offers/offer-rules';
 
 const PUBLIC_STATUSES: ExhibitionStatus[] = ['ACTIVE', 'ENDED'];
 const DEFAULT_PAGE_SIZE = 50;
@@ -195,7 +196,7 @@ export class ExhibitionsService {
               include: {
                 artistProfile: true,
                 offers: {
-                  where: { artistDecision: 'APPROVED' },
+                  where: SOLD_FOR_DISPLAY_OFFER_WHERE,
                   select: { id: true },
                 },
               },
@@ -512,7 +513,8 @@ export class ExhibitionsService {
       }),
       this.prisma.offer.groupBy({
         by: ['buyerId'],
-        where: { artworkId },
+        // Bidders only — a direct purchase isn't a bid.
+        where: { artworkId, ...BID_WHERE },
       }),
     ]);
     return { count, bidderCount: bidders.length };
@@ -547,7 +549,11 @@ export class ExhibitionsService {
       // one (supersededAt) isn't a separate offer, so it's left out.
       this.prisma.offer.groupBy({
         by: ['artworkId'],
-        where: { artworkId: { in: artworkIds }, supersededAt: null },
+        where: {
+          artworkId: { in: artworkIds },
+          supersededAt: null,
+          ...BID_WHERE,
+        },
         _count: { artworkId: true },
       }),
     ]);
