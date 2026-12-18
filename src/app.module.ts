@@ -27,6 +27,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { ArtworkRemovalRequestsModule } from './artwork-removal-requests/artwork-removal-requests.module';
 import { FilesModule } from './files/files.module';
 import { FavoritesModule } from './favorites/favorites.module';
+import { QuestionsModule } from './questions/questions.module';
 
 @Module({
   imports: [
@@ -64,6 +65,7 @@ import { FavoritesModule } from './favorites/favorites.module';
     ArtworkRemovalRequestsModule,
     FilesModule,
     FavoritesModule,
+    QuestionsModule,
   ],
   controllers: [AppController],
   providers: [

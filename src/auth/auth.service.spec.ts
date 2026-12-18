@@ -186,6 +186,7 @@ describe('AuthService', () => {
       phone: '+905551112233',
       password: PASSWORD,
       kvkkAccepted: true,
+      agreementAccepted: true,
       accuracyConfirmed: true,
     };
     const pending = (createdAt = new Date()) => ({

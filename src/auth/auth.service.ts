@@ -12,7 +12,7 @@ import type { RegisterDto } from './dto/register.dto';
 export const MAX_PASSWORD_FAILURES = 10;
 export const LOCK_MS = 15 * 60 * 1000;
 export const REGISTRATION_TTL_MS = 60 * 60 * 1000;
-/** Bump when the KVKK text changes: the consent row says which one was shown. */
+/** Bump when the KVKK text or the user agreement changes: the consent row says which one was shown. */
 export const CONSENT_VERSION = '2026-12-draft';
 
 export interface SignedIn {
@@ -99,9 +99,11 @@ export class AuthService {
         data: { userId: user.id, passwordHash: pending.passwordHash },
       });
       await tx.userConsent.createMany({
-        data: [ConsentType.KVKK_NOTICE, ConsentType.ACCURACY_DECLARATION].map(
-          (type) => ({ userId: user.id, type, version: CONSENT_VERSION }),
-        ),
+        data: [
+          ConsentType.KVKK_NOTICE,
+          ConsentType.USER_AGREEMENT,
+          ConsentType.ACCURACY_DECLARATION,
+        ].map((type) => ({ userId: user.id, type, version: CONSENT_VERSION })),
       });
       await tx.pendingRegistration.deleteMany({
         where: { email: pending.email },

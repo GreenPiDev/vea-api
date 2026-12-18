@@ -193,6 +193,31 @@ export class MailService implements OnModuleDestroy {
     );
   }
 
+  /** Artist: someone asked about one of their works. */
+  sendQuestionAsked(to: string, artworkTitle: string, question: string): void {
+    void this.send(
+      [to],
+      `Eseriniz hakkında yeni soru: ${artworkTitle}`,
+      `"${artworkTitle}" hakkında bir soru soruldu:\n\n${question}\n\n` +
+        `Panelinizdeki "Gelen Sorular" sayfasından cevaplayabilirsiniz: ${this.frontendUrl}/dashboard`,
+    );
+  }
+
+  /** Asker: their question was answered. */
+  sendQuestionAnswered(
+    to: string,
+    artworkTitle: string,
+    question: string,
+    answer: string,
+  ): void {
+    void this.send(
+      [to],
+      `Sorunuz cevaplandı: ${artworkTitle}`,
+      `"${artworkTitle}" hakkındaki sorunuz:\n${question}\n\nCevap:\n${answer}\n\n` +
+        `Tüm sorularınız panelinizdeki "Sorularım" sayfasında: ${this.frontendUrl}/dashboard`,
+    );
+  }
+
   /** Buyer: the gallery cancelled the order and refunded the payment. */
   sendOrderRefunded(to: string, info: OrderMailInfo): Promise<void> {
     return this.send(

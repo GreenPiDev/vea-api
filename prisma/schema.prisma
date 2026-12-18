@@ -158,6 +158,8 @@ model User {
   credential             PasswordCredential?
   sessions               Session[]
   addresses              Address[]
+  questionsAsked         ArtworkQuestion[]       @relation("QuestionAsker")
+  questionsAnswered      ArtworkQuestion[]       @relation("QuestionAnswerer")
   consents               UserConsent[]
   curatedExhibitions     Exhibition[]
   notifications          Notification[]
@@ -291,6 +293,7 @@ model Address {
 enum ConsentType {
   KVKK_NOTICE
   ACCURACY_DECLARATION
+  USER_AGREEMENT
 }
 
 /// What the user ticked at sign-up, and which version of the text.
@@ -367,6 +370,7 @@ model Artwork {
   coverOfExhibitions Exhibition[]            @relation("ExhibitionCoverArtwork")
   removalRequests    ArtworkRemovalRequest[]
   favorites          FavoriteArtwork[]
+  questions          ArtworkQuestion[]
 
   @@index([artistProfileId])
   @@index([status])
@@ -384,6 +388,28 @@ model FavoriteArtwork {
 
   @@unique([userId, artworkId])
   @@index([artworkId])
+}
+
+/// A question about an artwork, answered by its artist or the gallery. Public
+/// on the artwork card once answered (never who asked), unless a gallery admin
+/// hid it. The asker always sees their own.
+model ArtworkQuestion {
+  id           String    @id @default(cuid())
+  artworkId    String
+  askerId      String
+  question     String
+  answer       String?
+  answeredAt   DateTime?
+  answeredById String?
+  hiddenAt     DateTime?
+  createdAt    DateTime  @default(now())
+
+  artwork    Artwork @relation(fields: [artworkId], references: [id])
+  asker      User    @relation("QuestionAsker", fields: [askerId], references: [id])
+  answeredBy User?   @relation("QuestionAnswerer", fields: [answeredById], references: [id])
+
+  @@index([artworkId, answeredAt])
+  @@index([askerId, createdAt])
 }
 
 model Exhibition {

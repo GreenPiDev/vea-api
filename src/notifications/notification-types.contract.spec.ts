@@ -29,6 +29,8 @@ describe('cross-repo contract', () => {
       TransferAwaited: 'TRANSFER_AWAITED',
       TransferCancelled: 'TRANSFER_CANCELLED',
       ArtistPaid: 'ARTIST_PAID',
+      QuestionAsked: 'QUESTION_ASKED',
+      QuestionAnswered: 'QUESTION_ANSWERED',
     });
   });
 

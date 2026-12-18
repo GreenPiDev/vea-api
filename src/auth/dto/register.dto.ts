@@ -27,6 +27,10 @@ export class RegisterDto {
   @Equals(true)
   kvkkAccepted: boolean;
 
+  /** Kullanıcı sözleşmesi kabul edildi. */
+  @Equals(true)
+  agreementAccepted: boolean;
+
   /** "Bilgilerimin doğru olduğunu onaylıyorum." */
   @Equals(true)
   accuracyConfirmed: boolean;

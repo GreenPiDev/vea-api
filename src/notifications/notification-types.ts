@@ -32,6 +32,10 @@ export const NOTIFICATION_TYPES = {
   TransferCancelled: 'TRANSFER_CANCELLED',
   // Artist — the gallery sent their share of a completed sale (src/orders/).
   ArtistPaid: 'ARTIST_PAID',
+  // Artwork questions (src/questions/): artist + org admins — a new question;
+  // the asker — it was answered (first answer only, not corrections).
+  QuestionAsked: 'QUESTION_ASKED',
+  QuestionAnswered: 'QUESTION_ANSWERED',
 } as const;
 
 export type NotificationType =
