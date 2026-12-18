@@ -1,6 +1,11 @@
 import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
-import { containsSearch, pageArgs, paginate } from './paginate';
+import {
+  containsSearch,
+  pageArgs,
+  paginate,
+  searchSpellings,
+} from './paginate';
 import { MAX_PAGE_SIZE, PagedQueryDto } from './paged-query.dto';
 
 describe('pageArgs', () => {
@@ -40,6 +45,38 @@ describe('containsSearch', () => {
     expect(containsSearch(undefined, build)).toEqual({});
     expect(containsSearch('   ', build)).toEqual({});
     expect(build).not.toHaveBeenCalled();
+  });
+});
+
+describe('searchSpellings', () => {
+  // What Postgres' ILIKE does in production (en_US): I and İ lower to i, ı stays.
+  const lower = (v: string) => v.replace(/[Iİ]/g, 'i').toLowerCase();
+  const finds = (term: string, stored: string) =>
+    searchSpellings(term).some((s) => lower(stored).includes(lower(s)));
+
+  it.each([
+    ['ışık', 'Işık'],
+    ['ışık', 'IŞIK'],
+    ['ışık', 'ışık'],
+    ['IŞIK', 'Işık'],
+    ['Işık', 'barışık'],
+    ['kırmızı ışık', 'Kırmızı Işık'],
+    ['KIRMIZI', 'Kırmızı'],
+    ['istanbul', 'İstanbul'],
+    ['İSTANBUL', 'istanbul'],
+    ['INTERIOR', 'Interior'],
+    ['INFO@', 'info@example.com'],
+  ])('"%s" finds "%s"', (term, stored) => {
+    expect(finds(term, stored)).toBe(true);
+  });
+
+  it('does not blur different words', () => {
+    expect(finds('ışık', 'Aşk')).toBe(false);
+    expect(finds('sinir', 'Sınır')).toBe(false);
+  });
+
+  it('keeps a term without I/ı to one condition', () => {
+    expect(searchSpellings('Ayşe deniz')).toEqual(['Ayşe deniz']);
   });
 });
 

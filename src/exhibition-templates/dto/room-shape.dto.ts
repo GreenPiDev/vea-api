@@ -2,6 +2,7 @@ import { Type, TypeOptions } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
+  ArrayUnique,
   IsArray,
   IsBoolean,
   IsDefined,
@@ -23,6 +24,14 @@ import {
   SpawnDto,
   WindowPlacementDto,
 } from '../../exhibitions/dto/scene-config.dto';
+import {
+  ArtworkLightingDto,
+  GlassFrontDto,
+  MAX_PARTITIONS_PER_ROOM,
+  PartitionDto,
+  RoomLookDto,
+  SkylightDto,
+} from './room-look.dto';
 
 // A mezzanine (asma kat) along one whole wall of a rectangle room, with a straight stair landing at one end of
 // its free edge — mirrors vea-frontend's MezzanineData (exhibitionTemplates.ts); the frontend's
@@ -121,6 +130,37 @@ export class RectangleRoomShapeDto {
   @ValidateNested()
   @Type(() => SpawnDto)
   spawn?: SpawnDto;
+
+  // Raised ceiling with a skylight, track spots, free-standing walls and
+  // surface details — see room-look.dto.ts. Ignored by the frontend where a
+  // mezzanine makes them impossible (skylight, partitions).
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => SkylightDto)
+  skylight?: SkylightDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => ArtworkLightingDto)
+  artworkLighting?: ArtworkLightingDto;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_PARTITIONS_PER_ROOM)
+  @ArrayUnique((p: PartitionDto) => p.id)
+  @ValidateNested({ each: true })
+  @Type(() => PartitionDto)
+  partitions?: PartitionDto[];
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => GlassFrontDto)
+  glassFront?: GlassFrontDto;
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => RoomLookDto)
+  look?: RoomLookDto;
 }
 
 export class CustomRoomShapeDto {

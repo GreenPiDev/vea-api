@@ -11,6 +11,7 @@ import { FurnitureAssetsService } from '../furniture-assets/furniture-assets.ser
 import { CreateExhibitionTemplateDto } from './dto/create-exhibition-template.dto';
 import { UpdateExhibitionTemplateDto } from './dto/update-exhibition-template.dto';
 import { RoomShapeDto } from './dto/room-shape.dto';
+import { PartitionDto, isBuiltinFurnitureId } from './dto/room-look.dto';
 import { deriveTheme } from './theme';
 
 // True when the change would break a template already used by an exhibition
@@ -25,6 +26,20 @@ import { deriveTheme } from './theme';
 // backendAdapter.ts's backendTemplateWallRuns), so a curator can keep
 // repositioning ceiling fixtures on an already-placed template without ever
 // tripping the shape lock below.
+//
+// Free-standing walls ("partitions") carry artworks on both faces, so a used
+// template's may be moved, turned, recoloured, enlarged or added to, but not
+// removed or made smaller.
+function partitionsViolated(
+  stored: PartitionDto[] = [],
+  incoming: PartitionDto[] = [],
+): boolean {
+  return stored.some((p) => {
+    const next = incoming.find((q) => q.id === p.id);
+    return !next || next.length < p.length || next.height < p.height;
+  });
+}
+
 function lockedShapeViolated(stored: unknown, incoming: RoomShapeDto): boolean {
   const prev = stored as RoomShapeDto;
   if (prev.kind !== incoming.kind) return true;
@@ -41,7 +56,11 @@ function lockedShapeViolated(stored: unknown, incoming: RoomShapeDto): boolean {
     return (
       incoming.width < prevRect.width ||
       incoming.depth < prevRect.depth ||
-      mezz(prevRect.mezzanine) !== mezz(incoming.mezzanine)
+      mezz(prevRect.mezzanine) !== mezz(incoming.mezzanine) ||
+      partitionsViolated(prevRect.partitions, incoming.partitions) ||
+      // A glass front takes its wall away from the artworks on it.
+      (!!incoming.glassFront &&
+        incoming.glassFront.wallId !== prevRect.glassFront?.wallId)
     );
   }
   const prevCustom = prev as Extract<RoomShapeDto, { kind: 'custom' }>;
@@ -74,7 +93,9 @@ export class ExhibitionTemplatesService {
     organizationId: string | null,
     roomShape: RoomShapeDto,
   ) {
-    const ids = roomShape.furniture?.map((f) => f.furnitureId) ?? [];
+    const ids = (roomShape.furniture?.map((f) => f.furnitureId) ?? []).filter(
+      (id) => !isBuiltinFurnitureId(id),
+    );
     if (ids.length === 0) return;
     const visible =
       await this.furnitureAssets.findByOrganization(organizationId);
@@ -199,7 +220,7 @@ export class ExhibitionTemplatesService {
       lockedShapeViolated(template.roomShape, dto.roomShape)
     ) {
       throw new ConflictException(
-        'Cannot change room shape while the template is used by an exhibition (a rectangle room may only grow)',
+        "Cannot change room shape while the template is used by an exhibition (a rectangle room may only grow, and its free-standing walls can't be removed or made smaller)",
       );
     }
     const wallColor = dto.wallColor ?? template.wallColor;

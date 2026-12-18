@@ -233,3 +233,67 @@ describe('CreateExhibitionTemplateDto roomShape.spawn (rectangle)', () => {
     expect(errors.length).toBeGreaterThan(0);
   });
 });
+
+describe('CreateExhibitionTemplateDto premium room fields', () => {
+  const premium = {
+    skylight: {
+      margin: 1.9,
+      rise: 1.3,
+      transition: 'cove',
+      glass: 'frosted',
+      lattice: 'grid',
+      spacing: 1.5,
+      color: '#8f857b',
+    },
+    artworkLighting: { type: 'track', color: 'black' },
+    glassFront: { wallId: 'west', lean: 1.9, pier: true },
+    partitions: [{ id: '1', x: 0, z: 0, axis: 'x', length: 2.6, height: 3 }],
+    look: {
+      wallTextureTint: '#776f6c',
+      wallPanels: { width: 1.25 },
+      canvas: { depth: 0.08, color: '#141414' },
+    },
+  };
+  const room = (patch: Record<string, unknown> = {}) =>
+    plainToInstance(CreateExhibitionTemplateDto, {
+      ...base,
+      roomShape: {
+        kind: 'rectangle',
+        width: 16,
+        depth: 13,
+        ...premium,
+        ...patch,
+      },
+    });
+
+  it('keeps every field of a full premium room', async () => {
+    const dto = room();
+
+    expect(
+      await validate(dto, { whitelist: true, forbidNonWhitelisted: true }),
+    ).toHaveLength(0);
+    expect(JSON.parse(JSON.stringify(dto.roomShape))).toMatchObject(premium);
+  });
+
+  it.each([
+    [
+      'an unknown lattice',
+      { skylight: { ...premium.skylight, lattice: 'dome' } },
+    ],
+    ['a vault too high', { skylight: { ...premium.skylight, rise: 9 } }],
+    ['an unknown lighting type', { artworkLighting: { type: 'laser' } }],
+    [
+      'a partition id that would break wall ids',
+      { partitions: [{ ...premium.partitions[0], id: 'a@b' }] },
+    ],
+    [
+      'two partitions with one id',
+      { partitions: [premium.partitions[0], premium.partitions[0]] },
+    ],
+    ['a glass front on no wall', { glassFront: { wallId: 'roof', lean: 1 } }],
+    ['a canvas too deep', { look: { canvas: { depth: 1, color: '#000000' } } }],
+    ['a colour that is not hex', { look: { wallTextureTint: 'red' } }],
+  ])('rejects %s', async (_label, patch) => {
+    expect((await validate(room(patch))).length).toBeGreaterThan(0);
+  });
+});

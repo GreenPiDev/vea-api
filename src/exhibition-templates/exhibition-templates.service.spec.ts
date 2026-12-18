@@ -135,6 +135,28 @@ describe('ExhibitionTemplatesService', () => {
       expect(prisma.exhibitionTemplate.create).toHaveBeenCalled();
     });
 
+    it('accepts furniture the frontend makes in code without an asset row, but nothing that only looks like it', async () => {
+      const create = (furnitureId: string) =>
+        service.create(ownerOrgId, {
+          name: 'x',
+          roomShape: {
+            kind: 'rectangle',
+            width: 14,
+            depth: 10,
+            furniture: [{ furnitureId, x: 0, z: 0, rotationY: 0 }],
+          },
+          wallHeight: 4,
+          wallColor: '#ffffff',
+          floorColor: '#ffffff',
+          ceilingColor: '#ffffff',
+        });
+      await create('builtin:platform?w=3.8&d=2.6');
+      expect(prisma.exhibitionTemplate.create).toHaveBeenCalledTimes(1);
+      await expect(create('builtin:throne?w=1&d=1')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
     it('derives and stores the full theme from the 3 picked colors, and stores roomShape as-is', async () => {
       const roomShape = { kind: 'rectangle' as const, width: 14, depth: 10 };
       await service.create(ownerOrgId, {
@@ -311,6 +333,76 @@ describe('ExhibitionTemplatesService', () => {
         },
       });
       expect(prisma.exhibitionTemplate.update).toHaveBeenCalled();
+    });
+
+    describe('free-standing walls on a used template', () => {
+      const wall = {
+        id: '1',
+        x: 0,
+        z: 0,
+        axis: 'x' as const,
+        length: 2.6,
+        height: 3,
+      };
+      const shape = (partitions?: unknown[]) => ({
+        kind: 'rectangle' as const,
+        width: 14,
+        depth: 10,
+        ...(partitions ? { partitions } : {}),
+      });
+      const save = (partitions?: unknown[]) => {
+        prisma.exhibitionTemplate.findUnique.mockResolvedValue(
+          template({ roomShape: shape([wall]), _count: { exhibitions: 1 } }),
+        );
+        return service.update('template-1', ownerOrgId, {
+          roomShape: shape(partitions) as never,
+        });
+      };
+
+      it.each([
+        ['removing one', undefined],
+        ['shortening one', [{ ...wall, length: 2 }]],
+        ['lowering one', [{ ...wall, height: 2.5 }]],
+      ])('rejects %s', async (_label, partitions) => {
+        await expect(save(partitions)).rejects.toBeInstanceOf(
+          ConflictException,
+        );
+      });
+
+      it.each([
+        ['moving and turning one', [{ ...wall, x: 2, axis: 'z' }]],
+        ['enlarging one', [{ ...wall, length: 3, height: 3.2 }]],
+        ['adding another', [wall, { ...wall, id: '2', z: 3 }]],
+      ])('allows %s', async (_label, partitions) => {
+        await save(partitions);
+        expect(prisma.exhibitionTemplate.update).toHaveBeenCalled();
+      });
+    });
+
+    it('a used template can reshape or drop its glass front, not put one on another wall', async () => {
+      const front = { wallId: 'west', lean: 1.9 };
+      const save = (stored: unknown, next: unknown) => {
+        const shape = (glassFront: unknown) => ({
+          kind: 'rectangle',
+          width: 14,
+          depth: 10,
+          ...(glassFront ? { glassFront } : {}),
+        });
+        prisma.exhibitionTemplate.findUnique.mockResolvedValue(
+          template({ roomShape: shape(stored), _count: { exhibitions: 1 } }),
+        );
+        return service.update('template-1', ownerOrgId, {
+          roomShape: shape(next) as never,
+        });
+      };
+      await save(front, { wallId: 'west', lean: 1 });
+      await save(front, undefined);
+      await expect(save(undefined, front)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      await expect(
+        save(front, { wallId: 'east', lean: 1.9 }),
+      ).rejects.toBeInstanceOf(ConflictException);
     });
 
     it('still allows color/wallHeight changes once the template is used by an exhibition', async () => {

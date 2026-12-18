@@ -48,6 +48,23 @@ export interface ContainsFilter {
 }
 
 /**
+ * Spellings of a term that cover Turkish I/ı. Postgres lower-cases a stored
+ * "I" to "i" (not "ı"), so "ışık" alone would miss "Işık" and "IŞIK". Three at
+ * most: as typed in lower case, capital word starts ("Kırmızı Işık"), all
+ * capitals. A term without I/ı stays a single spelling.
+ */
+export function searchSpellings(term: string): string[] {
+  const typed = term.replace(/I/g, 'ı').replace(/İ/g, 'i');
+  return [
+    ...new Set([
+      typed,
+      typed.replace(/(?<![\p{L}\p{N}])ı/gu, 'i'),
+      typed.replace(/ı/g, 'i'),
+    ]),
+  ];
+}
+
+/**
  * Case-insensitive "contains" search across several fields: returns
  * `{ OR: [...] }` to spread into a Prisma `where`, or `{}` when there's no
  * search term. `build` receives the string filter and places it on each
@@ -59,5 +76,9 @@ export function containsSearch<W>(
 ): { OR: W[] } | Record<string, never> {
   const term = search?.trim();
   if (!term) return {};
-  return { OR: build({ contains: term, mode: 'insensitive' }) };
+  return {
+    OR: searchSpellings(term).flatMap((contains) =>
+      build({ contains, mode: 'insensitive' }),
+    ),
+  };
 }
