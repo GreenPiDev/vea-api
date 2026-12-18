@@ -175,7 +175,7 @@ export class RoomLookDto {
 // Furniture vea-frontend makes in code (builtinFurniture.ts): no
 // FurnitureAsset row behind it, available to every organization.
 const BUILTIN_FURNITURE_ID =
-  /^builtin:(platform|bench)\?w=\d{1,2}(\.\d{1,3})?&d=\d{1,2}(\.\d{1,3})?$/;
+  /^builtin:(platform|bench)\?w=\d{1,2}(\.\d{1,3})?&d=\d{1,2}(\.\d{1,3})?(&deck=(oak|walnut|marble|concrete))?$/;
 
 export function isBuiltinFurnitureId(id: string): boolean {
   return BUILTIN_FURNITURE_ID.test(id);
