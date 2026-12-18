@@ -45,8 +45,8 @@ const USER_SELECT = {
 
 type UserRecord = Prisma.UserGetPayload<{ select: typeof USER_SELECT }>;
 
-// Sign-in is email-only, so name/phone are usually empty on the account; the
-// latest delivery address is where a buyer actually gave them.
+// Accounts from before sign-up asked for them have no name/phone; the latest
+// delivery address is where such a buyer gave them.
 function contactFromOrders(offers: UserRecord['offers']) {
   const address = offers.find((o) => o.shippingAddress)?.shippingAddress as {
     contactName?: string;

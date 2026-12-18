@@ -12,7 +12,7 @@ describe('validate (env)', () => {
     expect(result.DATABASE_URL).toBe(base.DATABASE_URL);
     expect(result.NODE_ENV).toBe('development');
     expect(result.PORT).toBe(3000);
-    expect(result.JWT_EXPIRES_IN).toBe('7d');
+    expect(result.SMTP_PORT).toBe(587);
   });
 
   it('throws when DATABASE_URL is missing', () => {
@@ -25,6 +25,16 @@ describe('validate (env)', () => {
 
   it('throws when NODE_ENV has an unrecognized value', () => {
     expect(() => validate({ ...base, NODE_ENV: 'staging' })).toThrow();
+  });
+
+  it('refuses to echo one-time codes in production', () => {
+    const echo = { ...base, AUTH_ECHO_CODES: 'true' };
+    expect(() => validate({ ...echo, NODE_ENV: 'production' })).toThrow();
+    expect(() => validate(echo)).not.toThrow();
+  });
+
+  it('wants a sender address once a mail server is set', () => {
+    expect(() => validate({ ...base, SMTP_HOST: 'smtp.x.com' })).toThrow();
   });
 
   it('coerces a numeric PORT string to a number', () => {

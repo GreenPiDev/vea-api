@@ -1,10 +1,11 @@
-import { IsEmail, Length, Matches } from 'class-validator';
+import { Matches } from 'class-validator';
+import { NormalizedEmail } from '../../common/validation/contact-fields';
+import { SignInContextDto } from './sign-in-context.dto';
 
-export class VerifyCodeDto {
-  @IsEmail()
+export class VerifyCodeDto extends SignInContextDto {
+  @NormalizedEmail()
   email: string;
 
-  @Length(6, 6)
   @Matches(/^\d{6}$/, { message: 'code must be a 6-digit number' })
   code: string;
 }

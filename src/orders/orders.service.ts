@@ -27,7 +27,8 @@ import { chargedAmount } from '../revenue/charged-amount';
 import { fromRevenueSnapshot } from '../revenue/revenue-split';
 import { BankAccountsService } from '../bank-accounts/bank-accounts.service';
 import type { ShipOrderDto } from './dto/ship-order.dto';
-import type { OrdersQueryDto } from './dto/orders-query.dto';
+import type { OrdersQueryDto, SalesQueryDto } from './dto/orders-query.dto';
+import { orderFilters } from './order-filters';
 import {
   containsSearch,
   paginate,
@@ -167,6 +168,7 @@ export class OrdersService {
           OR: [{ status: { in: BUYER_ORDER_TX_STATUSES } }, PENDING_TRANSFER],
         },
         ...containsSearch(query.search, searchFields),
+        AND: orderFilters(query),
       },
       query,
       'buyer',
@@ -174,7 +176,7 @@ export class OrdersService {
   }
 
   /** The artist's sales — with what they need to ship (buyer contact, address). */
-  async listSales(userId: string, query: OrdersQueryDto) {
+  async listSales(userId: string, query: SalesQueryDto) {
     return this.listForSeller(
       { artwork: { artistProfile: { userId } } },
       query,
@@ -182,7 +184,7 @@ export class OrdersService {
   }
 
   /** Every sale of the gallery's artists, and the transfers it should watch for. */
-  async listOrganization(organizationId: string, query: OrdersQueryDto) {
+  async listOrganization(organizationId: string, query: SalesQueryDto) {
     return this.listForSeller(
       { artwork: { artistProfile: { user: { organizationId } } } },
       query,
@@ -276,7 +278,12 @@ export class OrdersService {
       // Agora / Green Pi's shares are the gallery's business, not the artist's.
       if (actor.role !== UserRole.GALLERY_ADMIN) return view;
       const stored = fromRevenueSnapshot(order.revenueSplit);
-      return { ...view, revenue: stored && { ...stored } };
+      return {
+        ...view,
+        // The gallery writes the invoice; the artist has no use for tax details.
+        invoiceInfo: order.invoiceInfo,
+        revenue: stored && { ...stored },
+      };
     }
     if (
       order.buyerId === actor.sub &&
@@ -294,6 +301,7 @@ export class OrdersService {
         : null;
       return {
         ...view,
+        invoiceInfo: order.invoiceInfo,
         bankTransfer: account && {
           bankName: account.bankName,
           accountHolder: account.accountHolder,
@@ -548,7 +556,7 @@ export class OrdersService {
 
   private async listForSeller(
     where: Prisma.OfferWhereInput,
-    query: OrdersQueryDto,
+    query: SalesQueryDto,
     { includePendingTransfers = false } = {},
   ) {
     // heldAt: the payment was confirmed at some point — excludes a late
@@ -561,6 +569,7 @@ export class OrdersService {
           ? { OR: [paid, PENDING_TRANSFER] }
           : paid,
         ...containsSearch(query.search, sellerSearchFields),
+        AND: orderFilters(query),
       },
       query,
       'seller',

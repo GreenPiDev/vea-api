@@ -32,6 +32,8 @@ export interface StartCheckoutInput {
   callbackUrl: string;
   buyer: CheckoutBuyer;
   address: CheckoutAddress;
+  /** Left out = the delivery address. */
+  billingAddress?: CheckoutAddress;
   item: {
     id: string;
     name: string;

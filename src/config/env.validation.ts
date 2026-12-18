@@ -30,9 +30,34 @@ class EnvironmentVariables {
   @IsString()
   JWT_SECRET: string;
 
+  // "true": the API returns each one-time code in its response, for local work
+  // without a mail provider. Refused in production — see validate().
   @IsString()
   @IsOptional()
-  JWT_EXPIRES_IN: string = '7d';
+  AUTH_ECHO_CODES?: string;
+
+  // Any SMTP provider (Resend, Brevo, SES…). SMTP_HOST unset = no mail goes
+  // out, messages are only logged (src/mail/).
+  @IsString()
+  @IsOptional()
+  SMTP_HOST?: string;
+
+  @IsNumber()
+  @IsOptional()
+  SMTP_PORT: number = 587;
+
+  @IsString()
+  @IsOptional()
+  SMTP_USER?: string;
+
+  @IsString()
+  @IsOptional()
+  SMTP_PASS?: string;
+
+  // e.g. "Viex <no-reply@example.com>", on a domain verified at the provider.
+  @IsString()
+  @IsOptional()
+  MAIL_FROM?: string;
 
   @IsString()
   @IsOptional()
@@ -120,6 +145,15 @@ export function validate(config: Record<string, unknown>) {
 
   if (errors.length > 0) {
     throw new Error(`Ortam değişkenleri geçersiz:\n${errors.toString()}`);
+  }
+  if (
+    validated.NODE_ENV === Environment.Production &&
+    validated.AUTH_ECHO_CODES === 'true'
+  ) {
+    throw new Error('AUTH_ECHO_CODES production ortamında açılamaz');
+  }
+  if (validated.SMTP_HOST && !validated.MAIL_FROM) {
+    throw new Error('SMTP_HOST tanımlıysa MAIL_FROM da tanımlanmalı');
   }
   return validated;
 }

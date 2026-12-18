@@ -3,48 +3,46 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
+import { Organization, User, UserRole } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+
+export type AccountView = User & {
+  organization: Organization | null;
+  hasPassword: boolean;
+  /** Assigned by us — the panel asks for a new one. */
+  passwordTemporary: boolean;
+};
 
 @Injectable()
 export class UsersService {
   constructor(private readonly prisma: PrismaService) {}
 
-  // Includes `organization` for the same reason as findById below —
-  // AuthService.verifyCode returns this user alongside the access token so
-  // the frontend has role/organization in hand immediately, without a
-  // second round-trip to /auth/me.
-  findByEmail(email: string) {
-    return this.prisma.user.findUnique({
-      where: { email },
-      include: { organization: true },
-    });
-  }
-
-  // Includes `organization` (not just organizationId) — /auth/me is this
-  // method's only caller, and the frontend needs the org's display name
-  // (e.g. to auto-fill an invited artist's "Kurum Adı" as read-only,
-  // instead of letting them free-type an unrelated institution name).
-  findById(id: string) {
-    return this.prisma.user.findUnique({
+  /**
+   * The signed-in user as the web app sees them: /auth/me and every sign-in
+   * response, so there's no second round-trip. Includes `organization` (not
+   * just its id) — the frontend shows the org's name.
+   */
+  async findAccount(id: string): Promise<AccountView | null> {
+    const user = await this.prisma.user.findUnique({
       where: { id },
-      include: { organization: true },
+      include: {
+        organization: true,
+        credential: { select: { temporary: true } },
+      },
     });
-  }
-
-  findOrCreateByEmail(email: string) {
-    return this.prisma.user.upsert({
-      where: { email },
-      update: {},
-      create: { email },
-    });
+    if (!user) return null;
+    const { credential, ...account } = user;
+    return {
+      ...account,
+      hasPassword: credential !== null,
+      passwordTemporary: credential?.temporary ?? false,
+    };
   }
 
   // Promotes (or re-promotes) a user to ADMIN within a given Organization.
-  // Reuses findOrCreateByEmail's upsert-by-email shape — a SUPERADMIN can
-  // add someone who has never logged in before, and they simply pick up
-  // the ADMIN role/org the next time they complete the normal email-OTP
-  // flow (no separate invite/password system needed). Reassigning an
+  // Upsert by email — a SUPERADMIN can add someone who has never signed in;
+  // they pick up the role/org when they register, or sign in with an e-mail
+  // code and then set a password. Reassigning an
   // existing ADMIN to a different org is allowed (superadmin-trusted action).
   setAdminForOrganization(email: string, organizationId: string) {
     return this.prisma.user.upsert({

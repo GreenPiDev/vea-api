@@ -131,14 +131,21 @@ model Organization {
 }
 
 model User {
-  id                String   @id @default(cuid())
-  email             String   @unique
-  phone             String?  @unique
+  id                String    @id @default(cuid())
+  email             String    @unique
+  /// E.164. Not unique: it isn't verified yet (no SMS provider), so a unique
+  /// index would let anyone block someone else's number.
+  phone             String?
+  phoneVerifiedAt   DateTime?
+  emailVerifiedAt   DateTime?
+  /// Display name, "firstName lastName" — kept in step with the two below.
   name              String?
-  role              UserRole @default(VISITOR)
+  firstName         String?
+  lastName          String?
+  role              UserRole  @default(VISITOR)
   organizationId    String?
   marketingSourceId String?
-  createdAt         DateTime @default(now())
+  createdAt         DateTime  @default(now())
   /// Set by a SUPERADMIN (src/user-admin): the account can't sign in and its
   /// live sessions are refused. Null = active. The user's offers, orders and
   /// artworks are untouched.
@@ -148,7 +155,10 @@ model User {
   marketingSource        MarketingSource?        @relation(fields: [marketingSourceId], references: [id])
   artistProfile          ArtistProfile?
   offers                 Offer[]
-  verificationCodes      VerificationCode[]
+  credential             PasswordCredential?
+  sessions               Session[]
+  addresses              Address[]
+  consents               UserConsent[]
   curatedExhibitions     Exhibition[]
   notifications          Notification[]
   favoriteArtworks       FavoriteArtwork[]
@@ -188,9 +198,19 @@ enum VerificationChannel {
   SMS
 }
 
+enum VerificationPurpose {
+  LOGIN
+  REGISTER
+  PASSWORD_RESET
+}
+
+/// One-time codes (src/auth/otp.service.ts). Keyed by where the code was
+/// sent, not by user: a registration's code exists before its user does.
 model VerificationCode {
   id         String              @id @default(cuid())
-  userId     String
+  /// Normalized e-mail (later: E.164 phone, with channel SMS).
+  target     String
+  purpose    VerificationPurpose
   channel    VerificationChannel @default(EMAIL)
   codeHash   String
   expiresAt  DateTime
@@ -198,9 +218,92 @@ model VerificationCode {
   attempts   Int                 @default(0)
   createdAt  DateTime            @default(now())
 
-  user User @relation(fields: [userId], references: [id])
+  @@index([target, createdAt])
+}
 
-  @@index([userId, channel])
+/// A sign-up waiting for its e-mail code. The User is only created (or, for
+/// an invited one, completed) once the code proves the address.
+model PendingRegistration {
+  id           String   @id @default(cuid())
+  email        String
+  firstName    String
+  lastName     String
+  phone        String
+  passwordHash String
+  createdAt    DateTime @default(now())
+
+  @@index([email])
+}
+
+/// Separate from User on purpose: the many `include: { user: true }` queries
+/// can never carry a password hash into a response.
+model PasswordCredential {
+  userId         String    @id
+  passwordHash   String
+  /// Assigned by us (src/scripts/assign-temp-passwords.ts), not chosen by
+  /// the user — the panel asks them to change it.
+  temporary      Boolean   @default(false)
+  failedAttempts Int       @default(0)
+  lockedUntil    DateTime?
+  updatedAt      DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+/// A signed-in device. The JWT carries the id (`sid`); revoking the row ends
+/// that sign-in at once.
+model Session {
+  id        String    @id @default(cuid())
+  userId    String
+  /// Random id the browser keeps — only to tell a new device from a known one.
+  deviceId  String?
+  userAgent String?
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// The buyer's address book.
+model Address {
+  id        String   @id @default(cuid())
+  userId    String
+  /// "Ev", "İş"…
+  title     String
+  name      String
+  surname   String
+  phone     String
+  address   String
+  city      String
+  country   String
+  zipCode   String?
+  isDefault Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+enum ConsentType {
+  KVKK_NOTICE
+  ACCURACY_DECLARATION
+}
+
+/// What the user ticked at sign-up, and which version of the text.
+model UserConsent {
+  id         String      @id @default(cuid())
+  userId     String
+  type       ConsentType
+  version    String
+  acceptedAt DateTime    @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model ArtistProfile {
@@ -461,6 +564,10 @@ model Offer {
   /// ({ contactName, phone, address, city, country, zipCode? }). The
   /// identity number iyzico requires is passed through, never stored.
   shippingAddress     Json?
+  /// Purchases: who the invoice is for, when it isn't simply the buyer at the
+  /// delivery address ({ type, title, taxOffice?, taxNumber?, address, city,
+  /// country, zipCode? } — checkout InvoiceDto). Null = same as delivery.
+  invoiceInfo         Json?
   /// Purchases: added to `amount` for the buyer — their share of the card
   /// provider's fee (0 for bank transfers). The buyer is charged
   /// amount + buyerFeeAmount. Null on bids and older orders.

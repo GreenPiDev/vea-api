@@ -12,6 +12,10 @@ import { SOCKET_EVENTS } from '../realtime/socket-events';
 import { getCorsOrigins } from '../config/cors-origins';
 import { PrismaService } from '../prisma/prisma.service';
 
+function sessionRoom(sessionId: string): string {
+  return `session:${sessionId}`;
+}
+
 function userRoom(userId: string): string {
   return `user:${userId}`;
 }
@@ -51,10 +55,23 @@ export class NotificationsGateway implements OnGatewayConnection {
       });
       const user = await this.prisma.user.findUnique({
         where: { id: payload.sub },
-        select: { deactivatedAt: true },
+        select: {
+          deactivatedAt: true,
+          sessions: {
+            where: {
+              id: payload.sid ?? '',
+              revokedAt: null,
+              expiresAt: { gt: new Date() },
+            },
+            select: { id: true },
+          },
+        },
       });
-      if (!user || user.deactivatedAt) return;
-      await client.join(userRoom(payload.sub));
+      if (!user || user.deactivatedAt || user.sessions.length === 0) return;
+      await client.join([
+        userRoom(payload.sub),
+        sessionRoom(user.sessions[0].id),
+      ]);
     } catch (err) {
       // Expired/invalid token — treat the same as no token, stay anonymous.
       this.logger.debug(
@@ -66,6 +83,12 @@ export class NotificationsGateway implements OnGatewayConnection {
   /** Drops the user's open sockets (all instances, via the Redis adapter). */
   disconnectUser(userId: string): void {
     this.server.in(userRoom(userId)).disconnectSockets(true);
+  }
+
+  /** Drops the sockets of ended sessions (all instances). */
+  disconnectSessions(sessionIds: string[]): void {
+    if (sessionIds.length === 0) return;
+    this.server.in(sessionIds.map(sessionRoom)).disconnectSockets(true);
   }
 
   emitToUser(userId: string, notification: unknown): void {

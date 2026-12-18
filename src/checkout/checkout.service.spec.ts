@@ -231,6 +231,36 @@ describe('CheckoutService', () => {
   });
 
   describe('startBuyNow', () => {
+    it('keeps a company invoice on the order and bills that address', async () => {
+      const invoice = {
+        type: 'CORPORATE' as const,
+        title: 'Ada Sanat A.Ş.',
+        taxOffice: 'Kadıköy',
+        taxNumber: '1234567890',
+        address: 'Fatura Sok. No:2',
+        city: 'İstanbul',
+        country: 'Türkiye',
+      };
+      await service.startBuyNow(
+        buyerId,
+        'artwork-1',
+        { ...dto, invoice },
+        '1.2.3.4',
+      );
+      const [[created]] = prisma.offer.create.mock.calls as [
+        [{ data: { invoiceInfo: unknown } }],
+      ];
+      expect(created.data.invoiceInfo).toEqual(invoice);
+      const [[started]] = payments.startCheckout.mock.calls as [
+        [{ address: object; billingAddress: object }],
+      ];
+      expect(started.billingAddress).toMatchObject({
+        contactName: invoice.title,
+        address: invoice.address,
+      });
+      expect(started.address).toMatchObject({ address: dto.address });
+    });
+
     it('reserves at the list price and starts the provider checkout', async () => {
       const before = Date.now();
       const result = await service.startBuyNow(

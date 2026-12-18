@@ -178,6 +178,7 @@ describe('OrdersService', () => {
                 { provider: 'bank_transfer', status: 'PENDING' },
               ],
             },
+            AND: [],
           },
         }),
       );
@@ -203,6 +204,7 @@ describe('OrdersService', () => {
           where: {
             artwork: { artistProfile: { userId: artistId } },
             transaction: { heldAt: { not: null } },
+            AND: [],
           },
         }),
       );
@@ -227,6 +229,7 @@ describe('OrdersService', () => {
                 { provider: 'bank_transfer', status: 'PENDING' },
               ],
             },
+            AND: [],
           },
         }),
       );
@@ -263,6 +266,19 @@ describe('OrdersService', () => {
       expect(searched()).toContainEqual({
         artwork: { title: { contains: 'ada', mode: 'insensitive' } },
       });
+    });
+
+    it('filters are ANDed next to the base condition', async () => {
+      await service.listOrganization(orgId, {
+        ...firstPage,
+        stage: 'toShip',
+        payout: 'paid',
+      });
+      const where = (
+        prisma.offer.findMany.mock.lastCall as [{ where: { AND: unknown[] } }]
+      )[0].where;
+      expect(where).toHaveProperty('transaction');
+      expect(where.AND).toHaveLength(2);
     });
 
     it('seller view carries the artist share and where to pay it', async () => {

@@ -1,6 +1,6 @@
-import { IsEmail } from 'class-validator';
+import { NormalizedEmail } from '../../common/validation/contact-fields';
 
 export class AddOrgAdminDto {
-  @IsEmail()
+  @NormalizedEmail()
   email: string;
 }

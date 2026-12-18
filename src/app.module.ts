@@ -8,6 +8,7 @@ import { validate } from './config/env.validation';
 import { PrismaModule } from './prisma/prisma.module';
 import { HealthModule } from './health/health.module';
 import { AuthModule } from './auth/auth.module';
+import { AccountModule } from './account/account.module';
 import { UsersModule } from './users/users.module';
 import { UserAdminModule } from './user-admin/user-admin.module';
 import { ArtistProfilesModule } from './artist-profiles/artist-profiles.module';
@@ -46,6 +47,7 @@ import { FavoritesModule } from './favorites/favorites.module';
     UsersModule,
     UserAdminModule,
     AuthModule,
+    AccountModule,
     ArtistProfilesModule,
     OrganizationsModule,
     ArtworksModule,

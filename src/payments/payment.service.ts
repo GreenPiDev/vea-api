@@ -15,6 +15,7 @@ import type {
 import {
   PaymentProviderError,
   PaymentsNotConfiguredError,
+  type CheckoutAddress,
   type CheckoutExpectation,
   type CheckoutOutcome,
   type StartCheckoutInput,
@@ -73,13 +74,13 @@ export class PaymentService {
   async startCheckout(input: StartCheckoutInput): Promise<StartedCheckout> {
     const client = this.requireClient();
     const amount = minorToDecimal(input.amount);
-    const address: IyzicoAddress = {
-      contactName: input.address.contactName,
-      city: input.address.city,
-      country: input.address.country,
-      address: input.address.address,
-      zipCode: input.address.zipCode,
-    };
+    const toIyzico = (from: CheckoutAddress): IyzicoAddress => ({
+      contactName: from.contactName,
+      city: from.city,
+      country: from.country,
+      address: from.address,
+      zipCode: from.zipCode,
+    });
     const request: CheckoutFormInitializeRequest = {
       locale: input.locale,
       conversationId: input.reference,
@@ -107,8 +108,8 @@ export class PaymentService {
         zipCode: input.address.zipCode,
         ip: input.buyer.ip,
       },
-      shippingAddress: address,
-      billingAddress: address,
+      shippingAddress: toIyzico(input.address),
+      billingAddress: toIyzico(input.billingAddress ?? input.address),
       basketItems: [
         {
           id: input.item.id,

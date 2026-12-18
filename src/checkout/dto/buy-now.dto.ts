@@ -1,3 +1,4 @@
+import { Type } from 'class-transformer';
 import {
   IsIn,
   IsOptional,
@@ -5,10 +6,46 @@ import {
   Length,
   Matches,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
+import { TrimmedText, ZipCode } from '../../common/validation/contact-fields';
 
 export const PAYMENT_METHODS = ['CARD', 'BANK_TRANSFER'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export const INVOICE_TYPES = ['INDIVIDUAL', 'CORPORATE'] as const;
+
+/** Who the invoice is for and where — kept on the order (Offer.invoiceInfo). */
+export class InvoiceDto {
+  @IsIn(INVOICE_TYPES)
+  type: (typeof INVOICE_TYPES)[number];
+
+  /** Full name, or the company's registered title. */
+  @TrimmedText(200)
+  title: string;
+
+  @ValidateIf((o: InvoiceDto) => o.type === 'CORPORATE')
+  @TrimmedText(100)
+  taxOffice?: string;
+
+  // VKN (10 digits), or a sole trader's TCKN (11).
+  @ValidateIf((o: InvoiceDto) => o.type === 'CORPORATE')
+  @Matches(/^\d{10,11}$/)
+  taxNumber?: string;
+
+  @TrimmedText(300, 5)
+  address: string;
+
+  @TrimmedText(60)
+  city: string;
+
+  @TrimmedText(60)
+  country: string;
+
+  @IsOptional()
+  @ZipCode()
+  zipCode?: string;
+}
 
 // What the payment provider needs about the buyer and where the artwork goes.
 // Price, currency and seller are never taken from the client — they come from
@@ -51,6 +88,12 @@ export class BuyNowDto {
   @IsOptional()
   @Matches(/^[A-Za-z0-9 -]{3,10}$/)
   zipCode?: string;
+
+  // Left out = an individual invoice to the buyer at the delivery address.
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => InvoiceDto)
+  invoice?: InvoiceDto;
 
   // Language of iyzico's payment page.
   @IsOptional()

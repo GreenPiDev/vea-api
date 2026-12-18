@@ -13,7 +13,7 @@ import { UserRole } from '@prisma/client';
 import { OrdersService } from './orders.service';
 import { ShipOrderDto } from './dto/ship-order.dto';
 import { PayArtistDto } from './dto/pay-artist.dto';
-import { OrdersQueryDto } from './dto/orders-query.dto';
+import { OrdersQueryDto, SalesQueryDto } from './dto/orders-query.dto';
 import { CARRIERS } from './carriers';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -44,7 +44,7 @@ export class OrdersController {
 
   @Get('sales')
   @Roles(UserRole.SELLER)
-  listSales(@CurrentUser() user: JwtPayload, @Query() query: OrdersQueryDto) {
+  listSales(@CurrentUser() user: JwtPayload, @Query() query: SalesQueryDto) {
     return this.orders.listSales(user.sub, query);
   }
 
@@ -52,7 +52,7 @@ export class OrdersController {
   @Roles(UserRole.GALLERY_ADMIN)
   listOrganization(
     @CurrentUser() user: JwtPayload,
-    @Query() query: OrdersQueryDto,
+    @Query() query: SalesQueryDto,
   ) {
     if (!user.organizationId) {
       throw new ForbiddenException(

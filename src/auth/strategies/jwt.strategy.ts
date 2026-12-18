@@ -10,6 +10,8 @@ export interface JwtPayload {
   email: string;
   role: UserRole;
   organizationId: string | null;
+  /** Session row — missing on tokens from before sessions existed (refused). */
+  sid?: string;
 }
 
 @Injectable()
@@ -25,6 +27,9 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
   }
 
+  // The session (`sid`) is checked in the same query, so signing out — here or
+  // from another device — ends the token at once.
+  //
   // The token only proves *who* the caller is. Role and organization are
   // re-read from the DB on every authenticated request instead of trusted
   // from the token's claims: a token lives 7 days, and trusting its claims
@@ -42,11 +47,19 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         role: true,
         organizationId: true,
         deactivatedAt: true,
+        sessions: {
+          where: {
+            id: payload.sid ?? '',
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+          },
+          select: { id: true },
+        },
       },
     });
-    if (!user || user.deactivatedAt) {
-      // Deleted (e.g. after a data reset) or deactivated user holding a
-      // still-valid token.
+    if (!user || user.deactivatedAt || user.sessions.length === 0) {
+      // Deleted (e.g. after a data reset) or deactivated user, or an ended
+      // session, holding a still-valid token.
       throw new UnauthorizedException();
     }
     return {
@@ -54,6 +67,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       email: user.email,
       role: user.role,
       organizationId: user.organizationId,
+      sid: payload.sid,
     };
   }
 }

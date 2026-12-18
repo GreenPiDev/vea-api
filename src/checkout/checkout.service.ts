@@ -29,7 +29,7 @@ import { NOTIFICATION_TYPES } from '../notifications/notification-types';
 import { OrganizationsService } from '../organizations/organizations.service';
 import { ExhibitionGateway } from '../realtime/exhibition.gateway';
 import { toSafeNumber } from '../common/bigint-json';
-import type { BuyNowDto } from './dto/buy-now.dto';
+import type { BuyNowDto, InvoiceDto } from './dto/buy-now.dto';
 import { MailService } from '../mail/mail.service';
 import { formatMoney } from '../orders/order-format';
 import { BankAccountsService } from '../bank-accounts/bank-accounts.service';
@@ -100,6 +100,23 @@ function formatTurkeyDateTime(date: Date): string {
     timeStyle: 'short',
     timeZone: 'Europe/Istanbul',
   }).format(date);
+}
+
+/** The order's copy of the invoice details; tax fields only for a company. */
+function invoiceInfo(invoice: InvoiceDto): Prisma.InputJsonObject {
+  const { type, title, address, city, country, zipCode } = invoice;
+  return {
+    type,
+    title,
+    ...(type === 'CORPORATE' && {
+      taxOffice: invoice.taxOffice,
+      taxNumber: invoice.taxNumber,
+    }),
+    address,
+    city,
+    country,
+    ...(zipCode && { zipCode }),
+  };
 }
 
 /** What settling a checkout did — drives side effects after the DB commit. */
@@ -273,6 +290,8 @@ export class CheckoutService {
       ...(dto.zipCode && { zipCode: dto.zipCode }),
     };
 
+    const invoice = dto.invoice && invoiceInfo(dto.invoice);
+
     const offer = await this.prisma.$transaction(async (tx) => {
       // Same lock as OffersService.accept: a concurrent accept or purchase on
       // this artwork waits here, then sees this reservation and is refused.
@@ -312,6 +331,7 @@ export class CheckoutService {
           buyerFeeAmount: revenue.split.buyerFee,
           revenueSplit: { ...revenue.snapshot },
           shippingAddress: { ...address },
+          ...(invoice && { invoiceInfo: invoice }),
           // The seller's ship-by deadline counts from the payment with the
           // days promised now — a later edit of the artwork doesn't move it.
           shippingDays: artwork.shippingDays,
@@ -342,6 +362,16 @@ export class CheckoutService {
           ip,
         },
         address,
+        ...(dto.invoice && {
+          billingAddress: {
+            contactName: dto.invoice.title,
+            phone: dto.phone,
+            address: dto.invoice.address,
+            city: dto.invoice.city,
+            country: dto.invoice.country,
+            zipCode: dto.invoice.zipCode,
+          },
+        }),
         item: { id: artwork.id, name: artwork.title },
       });
     } catch (error) {
