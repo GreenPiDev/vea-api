@@ -647,15 +647,16 @@ model Transaction {
 
 model VisitEvent {
   id           String         @id @default(cuid())
-  exhibitionId String
+  /// Null when the artwork was viewed on its own page (the "Eserler" side), not inside an exhibition.
+  exhibitionId String?
   artworkId    String?
   sessionId    String
   eventType    VisitEventType
   durationMs   Int?
   occurredAt   DateTime       @default(now())
 
-  exhibition Exhibition @relation(fields: [exhibitionId], references: [id])
-  artwork    Artwork?   @relation(fields: [artworkId], references: [id])
+  exhibition Exhibition? @relation(fields: [exhibitionId], references: [id])
+  artwork    Artwork?    @relation(fields: [artworkId], references: [id])
 
   @@unique([artworkId, sessionId, eventType])
   @@index([exhibitionId, occurredAt])
@@ -765,4 +766,12 @@ model RevenueSettings {
   createdBy User? @relation(fields: [createdById], references: [id])
 
   @@index([createdAt])
+}
+
+/// Latest known TCMB rate per currency (src/exchange-rates/) — kept so a restart or a TCMB outage falls back to the last one. Only for comparing prices (sorting, filtering, "≈ ₺"); nobody is ever charged by it.
+model ExchangeRate {
+  currency  String   @id
+  /// TRY for one unit of the currency.
+  tryRate   Float
+  updatedAt DateTime @updatedAt
 }

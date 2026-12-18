@@ -9,6 +9,13 @@ import { UpdateArtistProfileDto } from './dto/update-artist-profile.dto';
 import { UpdatePayoutAccountDto } from './dto/update-payout-account.dto';
 import { normalizeIban } from '../common/iban';
 
+// Only the artist's own /artist-profiles/me responses carry the payout account
+// (PrismaService leaves it out everywhere else).
+const WITH_PAYOUT_ACCOUNT = {
+  payoutIban: false,
+  payoutAccountHolder: false,
+} as const;
+
 @Injectable()
 export class ArtistProfilesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -24,12 +31,14 @@ export class ArtistProfilesService {
     }
     return this.prisma.artistProfile.create({
       data: { userId, ...dto },
+      omit: WITH_PAYOUT_ACCOUNT,
     });
   }
 
   async getOwnOrThrow(userId: string) {
     const profile = await this.prisma.artistProfile.findUnique({
       where: { userId },
+      omit: WITH_PAYOUT_ACCOUNT,
     });
     if (!profile) {
       throw new NotFoundException('No artist profile for this user yet');
@@ -50,6 +59,7 @@ export class ArtistProfilesService {
     return this.prisma.artistProfile.update({
       where: { userId },
       data: { bio: dto.bio },
+      omit: WITH_PAYOUT_ACCOUNT,
     });
   }
 
@@ -61,6 +71,7 @@ export class ArtistProfilesService {
         payoutAccountHolder: dto.accountHolder.trim(),
         payoutIban: normalizeIban(dto.iban),
       },
+      omit: WITH_PAYOUT_ACCOUNT,
     });
   }
 }

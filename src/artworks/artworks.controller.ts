@@ -22,6 +22,8 @@ import { CreateArtworkDto } from './dto/create-artwork.dto';
 import { UpdateArtworkDto } from './dto/update-artwork.dto';
 import { SetArtworkStatusDto } from './dto/set-artwork-status.dto';
 import { MyArtworksQueryDto } from './dto/my-artworks-query.dto';
+import { CatalogQueryDto } from './dto/catalog-query.dto';
+import { RecordArtworkViewDto } from '../exhibitions/dto/record-artwork-view.dto';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -46,6 +48,13 @@ export class ArtworksController {
   @Get()
   list(@Query() query: PaginationQueryDto) {
     return this.artworks.findPublic(query.take, query.skip);
+  }
+
+  // The "Eserler" page: every work on show, searchable and filterable. Public.
+  // Must come before ':id'.
+  @Get('catalog')
+  catalog(@Query() query: CatalogQueryDto) {
+    return this.artworks.findCatalog(query);
   }
 
   @Get('mine')
@@ -93,6 +102,13 @@ export class ArtworksController {
   @Get(':id')
   getOne(@Param('id') id: string) {
     return this.artworks.findOneForView(id);
+  }
+
+  // Public: the artwork's own page was opened (the exhibition's card records
+  // its views through POST /exhibitions/:id/artworks/:artworkId/views).
+  @Post(':id/views')
+  recordView(@Param('id') id: string, @Body() dto: RecordArtworkViewDto) {
+    return this.artworks.recordView(id, dto.sessionId);
   }
 
   @Post()

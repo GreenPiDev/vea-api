@@ -1,3 +1,7 @@
+import { Readable } from 'node:stream';
+import type { Response } from 'express';
+import type { R2Service } from '../common/r2/r2.service';
+import type { ImageCompressionService } from '../common/image/image-compression.service';
 import {
   THROTTLER_LIMIT,
   THROTTLER_TTL,
@@ -37,6 +41,51 @@ describe('FilesController rate limit', () => {
     );
     expect(resolveFilesRateLimit({ FILES_RATE_LIMIT_MAX: '0' })).toBe(
       FILES_RATE_LIMIT_DEFAULT,
+    );
+  });
+});
+
+describe('FilesController image sizes', () => {
+  const setup = (contentType: string) => {
+    const compressToWebp = jest.fn().mockResolvedValue({
+      buffer: Buffer.from('small'),
+      contentType: 'image/webp',
+    });
+    const set = jest.fn();
+    const controller = new FilesController(
+      {
+        getObject: () =>
+          Promise.resolve({
+            body: Readable.from([Buffer.from('big')]),
+            contentType,
+          }),
+      } as unknown as R2Service,
+      { compressToWebp } as unknown as ImageCompressionService,
+    );
+    return { controller, compressToWebp, res: { set } as unknown as Response };
+  };
+
+  it('sends a smaller copy of an image when asked', async () => {
+    const { controller, compressToWebp, res } = setup('image/webp');
+    await controller.getFile('VEA/a.webp', res, '480');
+    expect(compressToWebp).toHaveBeenCalledWith(Buffer.from('big'), {
+      maxEdgePx: 480,
+    });
+  });
+
+  it('leaves the image alone without a size, and other files always', async () => {
+    const image = setup('image/webp');
+    await image.controller.getFile('VEA/a.webp', image.res);
+    expect(image.compressToWebp).not.toHaveBeenCalled();
+    const model = setup('model/gltf-binary');
+    await model.controller.getFile('VEA/a.glb', model.res, '480');
+    expect(model.compressToWebp).not.toHaveBeenCalled();
+  });
+
+  it('refuses a size that is not offered', async () => {
+    const { controller, res } = setup('image/webp');
+    await expect(controller.getFile('VEA/a.webp', res, '481')).rejects.toThrow(
+      'Invalid size',
     );
   });
 });

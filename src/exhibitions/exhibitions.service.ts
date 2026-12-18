@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ExhibitionStatus, Prisma } from '@prisma/client';
+import { recordArtworkView } from '../artworks/record-artwork-view';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateExhibitionDto } from './dto/create-exhibition.dto';
 import { UpdateExhibitionDto } from './dto/update-exhibition.dto';
@@ -486,38 +487,19 @@ export class ExhibitionsService {
     artworkId: string,
     sessionId: string,
   ) {
-    const [exhibition, artwork] = await Promise.all([
-      this.prisma.exhibition.findUnique({ where: { id: exhibitionId } }),
-      this.prisma.artwork.findUnique({ where: { id: artworkId } }),
-    ]);
+    const exhibition = await this.prisma.exhibition.findUnique({
+      where: { id: exhibitionId },
+    });
     if (!exhibition) throw new NotFoundException('Exhibition not found');
+    const artwork = await this.prisma.artwork.findUnique({
+      where: { id: artworkId },
+    });
     if (!artwork) throw new NotFoundException('Artwork not found');
-
-    try {
-      await this.prisma.visitEvent.create({
-        data: { exhibitionId, artworkId, sessionId, eventType: 'ARTWORK_VIEW' },
-      });
-    } catch (err) {
-      const isDuplicate =
-        err instanceof Prisma.PrismaClientKnownRequestError &&
-        err.code === 'P2002';
-      if (!isDuplicate) throw err;
-    }
-    // bidderCount = distinct people who ever made an offer on the work
-    // (shown to visitors as social proof). Counted per buyer, not per offer:
-    // a buyer replacing their offer is still one person. Only the number
-    // leaves the server — never who they are or how much they offered.
-    const [count, bidders] = await Promise.all([
-      this.prisma.visitEvent.count({
-        where: { artworkId, eventType: 'ARTWORK_VIEW' },
-      }),
-      this.prisma.offer.groupBy({
-        by: ['buyerId'],
-        // Bidders only — a direct purchase isn't a bid.
-        where: { artworkId, ...BID_WHERE },
-      }),
-    ]);
-    return { count, bidderCount: bidders.length };
+    return recordArtworkView(this.prisma, {
+      exhibitionId,
+      artworkId,
+      sessionId,
+    });
   }
 
   // Cumulative (all-time) visitor count — distinct from the live/concurrent

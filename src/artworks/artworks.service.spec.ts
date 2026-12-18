@@ -9,7 +9,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ArtistProfilesService } from '../artist-profiles/artist-profiles.service';
 import { R2Service } from '../common/r2/r2.service';
 import { FileUrlService } from '../common/r2/file-url.service';
+import { ExchangeRatesService } from '../exchange-rates/exchange-rates.service';
 import { ImageCompressionService } from '../common/image/image-compression.service';
+
+const RATES = { TRY: 1, USD: 50, EUR: 60, GBP: 70 };
 
 describe('ArtworksService', () => {
   const ownerUserId = 'user-owner';
@@ -110,6 +113,7 @@ describe('ArtworksService', () => {
       r2 as unknown as R2Service,
       fileUrl as unknown as FileUrlService,
       images as unknown as ImageCompressionService,
+      { current: () => RATES } as unknown as ExchangeRatesService,
     );
   });
 
@@ -234,6 +238,59 @@ describe('ArtworksService', () => {
         NotFoundException,
       );
     });
+  });
+
+  it('findOneForView still shows a SOLD artwork, with the exhibition it hangs in', async () => {
+    prisma.artwork.findUnique.mockResolvedValueOnce({
+      ...artworkWithStatus('SOLD'),
+      exhibitionLinks: [{ exhibition: { id: 'ex-1', title: 'Show' } }],
+    });
+    const result = await service.findOneForView('artwork-1');
+    expect(result.exhibition).toEqual({ id: 'ex-1', title: 'Show' });
+    expect(result).not.toHaveProperty('exhibitionLinks');
+  });
+
+  it('findCatalog puts sold works after the ones for sale', async () => {
+    const row = (id: string) => ({
+      id,
+      currency: 'TRY',
+      exhibitionLinks: [],
+    });
+    prisma.artwork.count.mockResolvedValueOnce(1).mockResolvedValueOnce(1);
+    prisma.artwork.findMany
+      .mockResolvedValueOnce([row('for-sale')])
+      .mockResolvedValueOnce([row('sold')]);
+    const result = await service.findCatalog({
+      page: 1,
+      pageSize: 20,
+      sort: 'newest',
+    });
+    expect(result.total).toBe(2);
+    expect(result.items).toEqual([
+      expect.objectContaining({ id: 'for-sale', hasApprovedOffer: false }),
+      expect.objectContaining({ id: 'sold', hasApprovedOffer: true }),
+    ]);
+  });
+
+  it('findCatalog orders prices across currencies and tells the TRY price', async () => {
+    const tl = { id: 'tl', currency: 'TRY', priceAmount: 5000n };
+    const euro = { id: 'euro', currency: 'EUR', priceAmount: 100n }; // 6000 TRY
+    const cheap = { id: 'cheap', currency: 'TRY', priceAmount: 10n };
+    const full = [tl, euro, cheap].map((a) => ({ ...a, exhibitionLinks: [] }));
+    prisma.artwork.count.mockResolvedValueOnce(3).mockResolvedValueOnce(0);
+    prisma.artwork.findMany
+      .mockResolvedValueOnce([tl, euro, cheap])
+      .mockResolvedValueOnce(full);
+    const { items } = await service.findCatalog({
+      page: 1,
+      pageSize: 20,
+      sort: 'priceDesc',
+    });
+    expect(items.map((i) => [i.id, i.approxTryAmount])).toEqual([
+      ['euro', 6000],
+      ['tl', null],
+      ['cheap', null],
+    ]);
   });
 
   describe('ownership enforcement (update/setStatus/archive)', () => {
